@@ -1749,3 +1749,34 @@ high as its signal rate, and what is left is not explained by flares. Before
 another run: work out what the 1 h, few-event upside-down signals are (sector
 edges, momentum dumps, or the 6 h running median biting into the decay of
 smaller flares), on the stars where they are new.
+
+**Diagnosis of the upside-down signals (2026-11-29).** On the 45 quiet stars
+that give an upside-down signal only after the changes (90 signals), each event
+was measured on the stitched curve. Each was checked against the sector and gap
+edges, the SPOC momentum dumps (QUALITY bit 32) and the points the flare clip
+removed, with 300 random times per star as the baseline and the same stars'
+right-way-up signals (40) as the control:
+
+| strongest event within | random time | upside down | right way up |
+|---|---|---|---|
+| 2 h of a clipped flare | 13% | 40% | 12% |
+| 2 h of a momentum dump | 3% | 13% | 5% |
+| 0.5 d of an edge | 9% | 20% | 23% |
+
+The upside-down signals split by period:
+- **10 d and longer (50 of 90): flare tails.** Without the events within 2 h of
+  a clipped flare, the median signal keeps 73% of its SNR (17 of 50 fall below
+  60%), against 90% when a random eighth of events is dropped and 97% for the
+  right-way-up control. Of their events within 3 h of a clipped point, 71 of 99
+  lie between 10 min before and 60 min after its end. Their brightest 2-min point
+  is a median 2.8σ above the running median (1.6σ right way up). So the clip
+  takes the peak and 20 min, and the search finds the decay that follows. With
+  edges and dumps also dropped, 25 of the 50 fall below 60%.
+- **Under 10 d (40 of 90): not flares.** They lose no more than the control when
+  flare-adjacent events go, and look like the right-way-up signals at the same
+  periods. They are the noise floor of the search on these stars, the same in
+  both passes.
+
+Next: a longer after-window (60-90 min, or one scaled to the flare's height)
+would address the first group. The second group needs a stricter detection
+threshold on M dwarfs, which applies to both passes.
