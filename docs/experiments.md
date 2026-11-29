@@ -1711,3 +1711,41 @@ and (b) every planet TOI (CP/KP/PC) on the control stars with a period in the
 grid and at least 3 transits in the data is found (a period alias counts).
 If (a) passes, the observed count is compared with the inverted one; only an
 excess would say there is anything to find.
+
+**Result (2026-11-29; 348 stars, 0 failed, 43.2 h).** Neither criterion is met,
+so the ~1,950 remaining stars are not searched with this configuration.
+
+(a) **Fails.** On the original 252 quiet stars, 101 give a signal upside down,
+against 83 before and at most 25 allowed:
+
+| 252 quiet stars | before, observed | before, upside down | after, observed | after, upside down |
+|---|---|---|---|---|
+| stars with a signal | 82 | 83 | 81 | 101 |
+| signals | 194 | 167 | 150 | 216 |
+| SDE >= 30 | 91 | 75 | 48 | 53 |
+| SDE >= 40 | 52 | 45 | 24 | 18 |
+| at 1-2 d | 118 | 47 | 51 | 54 |
+| at 10-30 d | 10 | 79 | 34 | 89 |
+| 6 events or fewer | | 90 | 35 | 103 |
+
+The density cap did what it was for: the observed 1-2 d excess is gone (118 to
+51). Flare clipping did not: the upside-down few-event signals went UP (90 to
+103), and their median box went from 2 h to 1 h, the cap's limit. So what a dip
+search finds upside down on these stars is mostly not flares above 3.5σ. Of the
+101 stars, 45 are new and 27 of the old 83 dropped out. Right way up and upside
+down are as close as before, so there is no excess to follow.
+
+(b) **Misses one.** 44 planet TOIs (CP/KP/PC) are on the 48 control stars. 35
+have a period in the grid and at least 3 transits (estimated as sectors × 25 d /
+P). 34 are found at their period and none upside down. The miss is TOI-700.04
+(TOI-700 e: 27.8 d, 407 ppm, the smallest of the four TOI-700 planets, all three
+others found). Not scored: 5 below 1 d (4 found at 2× the period), 1 with no
+period, and 3 with fewer than 3 transits. On the control stars the passes do
+separate: 72 signals on 43 stars right way up, 19 on 10 upside down.
+
+So the search finds planets on nearby M dwarfs (34 of 35, against 12 of 125 TCEs
+on the original stars before), but on quiet M dwarfs its false-alarm rate is as
+high as its signal rate, and what is left is not explained by flares. Before
+another run: work out what the 1 h, few-event upside-down signals are (sector
+edges, momentum dumps, or the 6 h running median biting into the decay of
+smaller flares), on the stars where they are new.
