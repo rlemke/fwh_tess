@@ -91,3 +91,26 @@ def test_aperture_units_scale_ed_by_crowdsap():
     assert s["inj"][0]["ed_true"] == 2.0 and s["inj"][0]["ed_rec"] == 1.5
     assert s["inj"][1]["ed_rec"] is None
     assert r["flares"][0]["ed"] == 10.0
+
+
+def test_seasons_split_on_gaps():
+    assert F.seasons([1, 2, 3, 13, 28, 29, 61]) == [0, 0, 0, 1, 2, 2, 3]
+
+
+def test_season_test_separates_long_term_change_from_sector_scatter():
+    rng = np.random.default_rng(5)
+    sectors = list(range(1, 11)) + list(range(28, 38)) + list(range(61, 71))
+    w = rng.uniform(0.4, 0.9, 30)
+    t = np.full(30, 20.0)
+    burst = np.exp(rng.normal(0, 0.3, 30))  # sector-to-sector scatter, no seasons
+    flat = rng.poisson(1.5 * t * w * burst)
+    r = F.season_test(flat.tolist(), w.tolist(), t.tolist(), sectors, rng, perms=2000)
+    assert r["p_season"] > 0.05
+    step = np.repeat([1.0, 2.0, 1.0], 10)
+    varying = rng.poisson(1.5 * t * w * burst * step)
+    r = F.season_test(
+        varying.tolist(), w.tolist(), t.tolist(), sectors, rng, perms=2000
+    )
+    assert r["p_season"] < 0.01
+    assert [s["n_sectors"] for s in r["seasons"]] == [10, 10, 10]
+    assert F.season_test([5, 6], [0.5, 0.5], [20, 20], [1, 40], rng) is None

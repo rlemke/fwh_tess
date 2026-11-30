@@ -645,6 +645,80 @@ def weighted_rate_test(
     }
 
 
+def seasons(sectors: list[int], gap: int = 4) -> list[int]:
+    """Season index per sector: a new season after a jump of more than gap sectors."""
+    out, k = [], 0
+    for i, s in enumerate(sectors):
+        if i and s - sectors[i - 1] > gap:
+            k += 1
+        out.append(k)
+    return out
+
+
+def season_test(
+    counts: list[int],
+    completeness: list[float],
+    t_obs: list[float],
+    sectors: list[int],
+    rng: np.random.Generator,
+    perms: int = 20000,
+) -> dict[str, Any] | None:
+    """Do seasons differ by more than the star's own sector-to-sector scatter?
+
+    Corrected rate per sector r = n / (T w). Statistic: the exposure-weighted
+    between-season variance of r over the within-season variance (one-way
+    ANOVA F). Its null is from permuting sectors between seasons, so whatever
+    makes sectors scatter (flare bursts, active regions, completeness error)
+    is in the null; only structure on the scale of a season or longer is not.
+    Also a trend: the weighted slope of r against sector, by permutation.
+    None if fewer than two seasons have two sectors each.
+    """
+    n = np.asarray(counts, float)
+    e = np.asarray(t_obs, float) * np.asarray(completeness, float)
+    r = n / e
+    g = np.asarray(seasons(sectors))
+    keep = np.isin(g, [k for k in set(g.tolist()) if np.sum(g == k) >= 2])
+    if len(set(g[keep].tolist())) < 2:
+        return None
+    r, e, g, s = r[keep], e[keep], g[keep], np.asarray(sectors, float)[keep]
+    labels = sorted(set(g.tolist()))
+
+    def f_stat(gg: np.ndarray) -> float:
+        mu = np.sum(e * r) / e.sum()
+        between = within = 0.0
+        for k in labels:
+            m = gg == k
+            mk = np.sum(e[m] * r[m]) / e[m].sum()
+            between += e[m].sum() * (mk - mu) ** 2
+            within += float(np.sum(e[m] * (r[m] - mk) ** 2))
+        return float(between / (len(labels) - 1) / (within / (len(r) - len(labels))))
+
+    def slope(rr: np.ndarray) -> float:
+        x = s - np.sum(e * s) / e.sum()
+        return float(np.sum(e * x * rr) / np.sum(e * x * x))
+
+    f0, b0 = f_stat(g), slope(r)
+    fs = np.array([f_stat(rng.permutation(g)) for _ in range(perms)])
+    bs = np.array([slope(rng.permutation(r)) for _ in range(perms)])
+    mean = float(np.sum(e * r) / e.sum())
+    return {
+        "seasons": [
+            {
+                "sectors": f"{int(s[g == k].min())}-{int(s[g == k].max())}",
+                "n_sectors": int(np.sum(g == k)),
+                "rate_per_d": round(
+                    float(np.sum(n[keep][g == k]) / e[g == k].sum()), 3
+                ),
+            }
+            for k in labels
+        ],
+        "F": round(f0, 2),
+        "p_season": float(f"{(1 + np.sum(fs >= f0)) / (1 + perms):.2g}"),
+        "trend_per_100_sectors": round(100 * b0 / mean, 3),
+        "p_trend": float(f"{(1 + np.sum(np.abs(bs) >= abs(b0))) / (1 + perms):.2g}"),
+    }
+
+
 def _alpha_mle(eds: list[float], cut: float) -> tuple[float, int]:
     """Cumulative FFD slope above cut (Clauset et al. 2009 MLE)."""
     e = np.array([x for x in eds if x >= cut])
@@ -807,6 +881,22 @@ def compare(
             row[name] = weighted_rate_test(rs, e_min, max(a, 0.2), rng, boot=b)
         wtests.append(row)
     res["completeness_weighted_test"] = wtests
+
+    # 6. long-term change against the star's own sector scatter
+    stests = []
+    for x in wtests:
+        rs = sorted(bystar[x["tic"]], key=lambda r: r["sector"])
+        m = x["median_ed50"]
+        st = season_test(
+            m["counts"],
+            m["completeness"],
+            [r["meta"]["t_obs_d"] for r in rs],
+            [r["sector"] for r in rs],
+            rng,
+        )
+        if st:
+            stests.append({"tic": x["tic"], **st})
+    res["season_test"] = stests
     Path(out).write_text(json.dumps(res, indent=1))
     return res
 
@@ -881,6 +971,11 @@ def main(argv: list[str] | None = None) -> int:
         r["completeness_weighted_test"] = [
             f"TIC {x['tic']} p={x['median_ed50']['p']} (2x: {x['2x_median_ed50']['p']})"
             for x in r["completeness_weighted_test"]
+        ]
+        r["season_test"] = [
+            f"TIC {x['tic']} seasons={len(x['seasons'])} p={x['p_season']} "
+            f"trend={x['trend_per_100_sectors']} p={x['p_trend']}"
+            for x in r["season_test"]
         ]
     print(json.dumps(r, indent=1))
     return 1 if a.cmd == "fetch" and r["failed"] else 0

@@ -1899,3 +1899,45 @@ sector-to-sector scatter more than a cycle. A cycle test needs the long-term
 part separated from that scatter, for example year-binned rates judged against
 the star's own sector-level overdispersion, before the full nearby sample is
 worth running.
+
+### Seasons against sector scatter (2026-11-30)
+
+`season_test` asks whether a star's observing seasons differ by more than its
+sectors scatter. A season is a run of sectors with no jump of more than 4. The
+corrected rate per sector is n / (T w), with w from the weighted test above.
+The statistic is the exposure-weighted between-season variance over the
+within-season variance (one-way ANOVA F), and its null comes from permuting
+sectors between seasons. Whatever makes sectors scatter (bursts, active
+regions, completeness error) is therefore in the null, and only change over a
+season or longer is not. A weighted linear trend is tested the same way.
+
+12 stars have at least two seasons of two sectors. None differ:
+
+| TIC | seasons (sectors) | corrected rate per day | p season | p trend |
+|---|---|---|---|---|
+| 150359500 | 1-13, 28-39, 61-69, 87-98 | 2.58, 1.96, 1.92, 2.24 | 0.08 | 0.33 |
+| 220433363 | 2-13, 29-39, 63-69, 87-98 | 1.64, 1.41, 1.92, 2.00 | 0.06 | 0.09 |
+| 220433364 | 2-13, 29-39, 63-69, 87-97 | 1.48, 1.02, 1.51, 1.62 | 0.11 | 0.22 |
+| 294750180 | 1-13, 27-39, 87-97 | 0.85, 0.89, 0.62 | 0.12 | 0.07 |
+| 272232401 | 3-13, 27-39, 61-67, 87-97 | 2.32, 1.86, 2.30, 2.29 | 0.2 | 0.67 |
+| 233738219 | 14-26, 40-41, 47-60, 74-86 | 0.43, 0.25, 0.35, 0.44 | 0.38 | 0.98 |
+| the other 6 (2-3 seasons of 2-3 sectors) | | | 0.18-1 | 0.05-0.98 |
+
+So the rejections of a constant rate in the weighted test are sector-to-sector
+scatter: nothing here changes on the scale of a season once that scatter is
+allowed for.
+
+**Power.** Scaling each season's counts by 1 +- d (alternating, with
+Poisson noise added, 20 repeats) and asking how often p < 0.05: TIC 150359500
+(42 sectors) finds +-20% 95% of the time and +-10% 45%; the blended pair and
+TIC 272232401 find +-20% 55-85%; TIC 294750180 and 233738219 need +-30%. This
+is optimistic, because it starts from counts that already carry their own season
+pattern. The unit test shows the other side: with 30% sector scatter and three
+seasons of ten sectors, one draw missed a 1.6x step (p = 0.054).
+
+What this says about the project: the method now separates what it should.
+Only a star observed over many seasons, with 10 or more sectors in each, can show a
+change smaller than about 20%. Solar-like cycles in flare rate are expected at
+tens of percent, so the full sample is worth running for the continuous-viewing-
+zone stars with 4+ seasons. For everything else the best possible result is an
+upper limit.
