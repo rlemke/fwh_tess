@@ -462,6 +462,60 @@ def pick(
     return {"stars": len(chosen), "star_sectors": sum(len(secs[s]) for s in chosen)}
 
 
+def select(
+    stars_json: str,
+    manifest_dir: str,
+    out: str,
+    min_seasons: int = 4,
+    min_per_season: int = 3,
+    min_bp_rp: float = 1.8,
+) -> dict[str, Any]:
+    """A long-baseline sample: stars with enough seasons to test for change.
+
+    stars_json is a list of TIC IDs or of dicts with "tic" (and "bp_rp", used
+    when present to keep M dwarfs). A star is kept if at least min_seasons of
+    its seasons (see seasons) have min_per_season sectors: with fewer, the
+    season test cannot see a change of tens of percent (docs/experiments.md).
+    """
+    rows = json.loads(Path(stars_json).read_text())
+    stars = set()
+    for x in rows:
+        if isinstance(x, dict):
+            c = x.get("bp_rp")
+            if c not in (None, "") and float(c) < min_bp_rp:
+                continue
+            stars.add(int(x["tic"]))
+        else:
+            stars.add(int(x))
+    secs: dict[int, list[int]] = collections.defaultdict(list)
+    keys: dict[str, str] = {}
+    for s in range(1, 200):
+        mp = Path(manifest_dir) / f"manifest-s{s:04d}.json"
+        if not mp.exists():
+            continue
+        for k, v in json.loads(mp.read_text())["targets"].items():
+            if int(k) in stars:
+                secs[int(k)].append(s)
+                keys[f"{k}-{s}"] = v
+    chosen = sorted(
+        t
+        for t, v in secs.items()
+        if sum(
+            1
+            for c in collections.Counter(seasons(sorted(v))).values()
+            if c >= min_per_season
+        )
+        >= min_seasons
+    )
+    plan = {
+        "sample": chosen,
+        "sectors": {t: sorted(secs[t]) for t in chosen},
+        "keys": {k: v for k, v in keys.items() if int(k.split("-")[0]) in set(chosen)},
+    }
+    Path(out).write_text(json.dumps(plan))
+    return {"stars": len(chosen), "star_sectors": len(plan["keys"])}
+
+
 def fetch(plan_json: str, lc_dir: str, threads: int) -> dict[str, Any]:
     """Download every light curve the plan names (reused when already there)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -729,7 +783,7 @@ def _alpha_mle(eds: list[float], cut: float) -> tuple[float, int]:
 
 def compare(
     plan_json: str,
-    seli_dir: str,
+    seli_dir: str | None,
     observed: str,
     inverted: str,
     out: str,
@@ -743,18 +797,20 @@ def compare(
     plan = json.loads(Path(plan_json).read_text())
     obs = json.loads(Path(observed).read_text())
     inv = json.loads(Path(inverted).read_text())
-    group = {s: g for g in ("rich", "modest", "control") for s in plan[g]}
-    _, seli = _read_seli(seli_dir)
+    groups = [g for g in ("rich", "modest", "control", "sample") if g in plan]
+    group = {s: g for g in groups for s in plan[g]}
+    seli = _read_seli(seli_dir)[1] if seli_dir else {}
     for rows in (obs, inv):
         for r in rows:
             r["flares"] = [x for x in r["candidates"] if is_flare(x)]
     res: dict[str, Any] = {}
 
-    # 1. against Seli et al. 2025 (sectors 1-69 only: what they searched)
+    # 1. against Seli et al. 2025 (sectors 1-69 only: what they searched);
+    # skipped without --seli-dir
     rec: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0])
     ours: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0])
     counts: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0, 0])
-    for r in obs:
+    for r in obs if seli_dir else []:
         if r["sector"] > 69:
             continue
         s_fl = seli.get((r["tic"], r["sector"]), [])
@@ -788,8 +844,7 @@ def compare(
         return dict(sorted(c.items()))
 
     res["flares_by_ED"] = {
-        g: {"observed": by_ed(obs, g), "inverted": by_ed(inv, g)}
-        for g in ("rich", "modest", "control")
+        g: {"observed": by_ed(obs, g), "inverted": by_ed(inv, g)} for g in groups
     }
 
     # 3. completeness from injections
@@ -915,6 +970,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--modest", type=int, default=10)
     p.add_argument("--control", type=int, default=10)
     p.add_argument("--seed", type=int, default=7)
+    p = sub.add_parser("select")
+    p.add_argument(
+        "--stars", required=True, help="JSON list of TIC IDs or of {tic, bp_rp}"
+    )
+    p.add_argument("--manifest-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--min-seasons", type=int, default=4)
+    p.add_argument("--min-per-season", type=int, default=3)
+    p.add_argument(
+        "--min-bp-rp", type=float, default=1.8, help="M dwarfs: BP-RP >= 1.8"
+    )
     p = sub.add_parser("fetch")
     p.add_argument("--plan", required=True)
     p.add_argument("--lc-dir", required=True)
@@ -937,7 +1003,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     p = sub.add_parser("compare")
     p.add_argument("--plan", required=True)
-    p.add_argument("--seli-dir", required=True)
+    p.add_argument(
+        "--seli-dir", help="Seli et al. 2025 tables; omit to skip that check"
+    )
     p.add_argument("--observed", required=True)
     p.add_argument("--inverted", required=True)
     p.add_argument("--out", required=True)
@@ -958,6 +1026,15 @@ def main(argv: list[str] | None = None) -> int:
             a.modest,
             a.control,
             a.seed,
+        )
+    elif a.cmd == "select":
+        r = select(
+            a.stars,
+            a.manifest_dir,
+            a.out,
+            a.min_seasons,
+            a.min_per_season,
+            a.min_bp_rp,
         )
     elif a.cmd == "fetch":
         r = fetch(a.plan, a.lc_dir, a.threads)

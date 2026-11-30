@@ -1941,3 +1941,55 @@ change smaller than about 20%. Solar-like cycles in flare rate are expected at
 tens of percent, so the full sample is worth running for the continuous-viewing-
 zone stars with 4+ seasons. For everything else the best possible result is an
 upper limit.
+
+### Long-baseline sample (2026-11-30)
+
+`python -m tesstransit.flares select` keeps the stars the season test can
+judge. From the 7,151 stars within 40 pc of the stitched search, it took M dwarfs
+(Gaia BP-RP >= 1.8) with at least 4 seasons of 3 or more sectors: **60 stars,
+1,937 star-sectors** from sectors 1-108, all in or near the continuous viewing
+zones. 3.85 GB fetched in 112 s; the search with 200 injections per sector took
+28 min on 14 processes (12 CPU-s per sector, less than the pilot's stars needed).
+
+**9,403 flares right way up, 120 upside down.** 24 stars have enough flares
+above the cut for the tests (Bonferroni line 0.05 / 24 = 0.0021):
+
+| TIC | seasons | corrected rate per day by season | p season | p trend |
+|---|---|---|---|---|
+| 177036977 | 1-12, 27-39, 61-69, 87-98 | 0.32, 0.29, 0.18, 0.05 | 0.0012 | 0.0006 |
+| 220473309 | 2-13, 27-39, 62-69, 87-98 | 0.91, 1.06, 0.87, 0.63 | 0.0026 | 0.013 |
+| 150359500 | 1-13, 28-39, 61-69, 87-98 | (as in the pilot) | 0.07 | 0.33 |
+| the other 21 | | | 0.06-0.95 | 0.05-0.99 |
+
+**TIC 177036977** (Gaia DR3 5281894331870095744, 30.9 pc, BP-RP 3.54, TESS
+magnitude 13.7) passes the correction on both tests. Its flares above
+ED 40 s fall from 38 in the 10 sectors of 2018-19 to 7 in the 10 of 2024-25,
+while everything that could fake that is flat across the seasons:
+
+- the noise (0.9-1.2% per 2-min cadence in every season);
+- the injection recovery (ED50 32-100 s, the same spread in every season);
+- the crowding (CROWDSAP 0.82-0.93, the same range each season);
+- no upside-down flare in any of its 40 sectors.
+
+The flares look like flares: median peak 17% (about 16 sigma), 19 cadences,
+peak in the first 6% of the event. 11 of 105 fall within 10 min of a flare on
+another star in the same sector, against 12.1 expected by chance, so they are
+not a spacecraft event.
+
+Two reasons for caution:
+
+- **Seli et al. 2025 list only 2 flares on this star in sectors 1-69, where we
+  find 94.** At 17% amplitude these are not marginal, so the gap is
+  more likely a difference in what was searched than in what is there. That
+  needs settling before anything else.
+- **The weighted test at twice the cut gives p = 0.26.** Above ED 80 s there
+  are too few flares in the late seasons to say much either way.
+
+**TIC 220473309** (TESS magnitude 8.3, BP-RP 1.92) drops in its last season
+only. It misses the line (p = 0.0026), and its weighted test is 0.14.
+
+The method now finds what it was built to find: one quiet, well-sampled star whose
+flare rate falls steadily over seven years, with the obvious instrumental
+explanations checked. Next: work out why Seli et al. miss this star's flares
+(their per-star search limits, or a light-curve product difference), and look
+for other records of its activity (ground-based monitoring, X-ray, H-alpha).
