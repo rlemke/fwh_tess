@@ -84,6 +84,22 @@ def load_flux(path: str | Path) -> tuple[int, int, np.ndarray, np.ndarray, np.nd
     return tic, sec, t, f / np.median(f), q
 
 
+def crowding(path: str | Path) -> tuple[float, float]:
+    """(CROWDSAP, FLFRCSAP) of a SPOC light curve.
+
+    PDCSAP removes (1 - CROWDSAP) of the median aperture flux as other stars'
+    light, so a flare's ED in PDCSAP units scales as 1 / CROWDSAP. When a TIC
+    update changes CROWDSAP between sectors (TIC 294750180: 0.48 -> 0.71 from
+    sector 39), PDCSAP EDs jump with it; ED * CROWDSAP, relative to all the
+    light in the aperture, does not.
+    """
+    from astropy.io import fits
+
+    with fits.open(path) as h:
+        hd = h[1].header
+        return float(hd.get("CROWDSAP") or 1.0), float(hd.get("FLFRCSAP") or 1.0)
+
+
 def rotation(t: np.ndarray, f: np.ndarray) -> tuple[float, float]:
     """Lomb-Scargle period (0.1-13 d) and its peak power."""
     from astropy.timeseries import LombScargle
@@ -335,6 +351,7 @@ def _search_one(job: tuple[str, bool, int]) -> dict[str, Any]:
     t0 = time.time()
     tic, sec, t, f, q = load_flux(path)
     cands, meta = find_candidates(t, 2.0 - f if inverted else f, q)
+    meta["crowdsap"], meta["flfrcsap"] = crowding(path)
     t_find = time.time() - t0
     inj: list[dict[str, Any]] = []
     if trials:
@@ -504,8 +521,136 @@ def _ed50(inj: list[dict[str, Any]]) -> float | None:
     return None
 
 
+def _aperture_units(r: dict[str, Any]) -> dict[str, Any]:
+    """A sector's flares and injections with ED scaled by CROWDSAP (see crowding)."""
+    c = r["meta"].get("crowdsap", 1.0)
+    return {
+        **r,
+        "flares": [{**x, "ed": x["ed"] * c} for x in r["flares"]],
+        "inj": [
+            {
+                **i,
+                "ed_true": i["ed_true"] * c,
+                "ed_rec": None if i["ed_rec"] is None else i["ed_rec"] * c,
+            }
+            for i in r["inj"]
+        ],
+    }
+
+
 def _near(x: dict[str, Any], tp: float) -> bool:
     return x["t_start"] - 3 * CAD_D <= tp <= x["t_stop"] + 3 * CAD_D
+
+
+def _fit_recovery(
+    injs: list[list[dict[str, Any]]], e_min: float
+) -> tuple[np.ndarray, float, float]:
+    """Per-sector P(found, measured ED >= e_min | true ED) for one star.
+
+    p_i(E) = ceil * sigmoid(k * (log10 E - m_i)): one midpoint m_i per
+    sector, the slope k and the ceiling shared by the star's sectors (40
+    injections cannot pin a slope per sector). Fit by maximum likelihood.
+    "Found" means what the search keeps: a candidate passing the shape test
+    whose measured ED clears e_min, so ED measurement error is folded in.
+    """
+    from scipy.optimize import minimize
+
+    xs = [np.log10([i["ed_true"] for i in inj]) for inj in injs]
+    ys = [
+        np.array([bool(i["rec"]) and (i["ed_rec"] or 0) >= e_min for i in inj], float)
+        for inj in injs
+    ]
+    m0 = np.log10(e_min)
+
+    def nll(p: np.ndarray) -> float:
+        k, c, ms = np.exp(p[0]), 1 / (1 + np.exp(-p[1])), p[2:]
+        tot = 0.0
+        for x, y, m in zip(xs, ys, ms):
+            q = np.clip(c / (1 + np.exp(-k * (x - m))), 1e-9, 1 - 1e-9)
+            tot -= float(np.sum(y * np.log(q) + (1 - y) * np.log(1 - q)))
+        # weak pull of each midpoint to the star's mean: a sector whose
+        # injections all land on one side otherwise runs off to infinity
+        return tot + 0.5 * float(np.sum((ms - ms.mean()) ** 2)) / 0.5**2
+
+    p0 = np.r_[np.log(4.0), 3.0, np.full(len(injs), m0)]
+    bounds = [(np.log(0.5), np.log(30.0)), (-3.0, 8.0)] + [(-2.0, 4.0)] * len(injs)
+    r = minimize(nll, p0, method="L-BFGS-B", bounds=bounds)
+    return r.x[2:], float(np.exp(r.x[0])), float(1 / (1 + np.exp(-r.x[1])))
+
+
+def _sector_weights(
+    mids: np.ndarray, k: float, ceil: float, e_min: float, alpha: float
+) -> np.ndarray:
+    """Fraction of a power-law FFD's flares above e_min each sector keeps.
+
+    The true FFD is N(>E) ~ E**-alpha; integrate p_i(E) dN over true ED and
+    divide by N(>e_min). Measured ED scatters both ways, so the integral starts
+    a decade below e_min.
+    """
+    lne = np.linspace(np.log(e_min / 10), np.log(e_min * 1e3), 400)
+    dn = alpha * np.exp(-alpha * (lne - np.log(e_min))) * (lne[1] - lne[0])
+    x = lne / np.log(10)
+    p = ceil / (1 + np.exp(-k * (x[None, :] - mids[:, None])))
+    return (p * dn[None, :]).sum(axis=1)
+
+
+def _g_stat(n: np.ndarray, expo: np.ndarray) -> float:
+    """Poisson deviance of counts n against a constant rate times exposure."""
+    mu = n.sum() * expo / expo.sum()
+    t = np.where(n > 0, n * np.log(np.where(n > 0, n, 1) / mu), 0.0)
+    return float(2 * np.sum(t - (n - mu)))
+
+
+def weighted_rate_test(
+    rs: list[dict[str, Any]],
+    e_min: float,
+    alpha: float,
+    rng: np.random.Generator,
+    boot: int = 200,
+    draws: int = 10,
+) -> dict[str, Any]:
+    """Is the rate of flares above e_min constant once completeness is allowed for?
+
+    Expected count in sector i = R * T_i * w_i, w_i from the sector's own
+    injections (_fit_recovery, _sector_weights). Statistic: Poisson deviance.
+    p by simulation, conditional on the total: counts drawn multinomially from
+    the fitted exposures, the statistic recomputed with exposures refitted to
+    injections resampled with replacement, so the noise of 40 injections a
+    sector is in the null distribution, not just the Poisson noise.
+    """
+    injs = [r["inj"] for r in rs]
+    tt = np.array([r["meta"]["t_obs_d"] for r in rs])
+    n = np.array([sum(1 for x in r["flares"] if x["ed"] >= e_min) for r in rs])
+    mids, k, ceil = _fit_recovery(injs, e_min)
+    w = _sector_weights(mids, k, ceil, e_min, alpha)
+    expo = tt * w
+    g = _g_stat(n, expo)
+    sims = []
+    pr = expo / expo.sum()
+    for _ in range(boot):
+        bi = [[inj[j] for j in rng.integers(0, len(inj), len(inj))] for inj in injs]
+        mb, kb, cb = _fit_recovery(bi, e_min)
+        eb = tt * _sector_weights(mb, kb, cb, e_min, alpha)
+        for _ in range(draws):
+            sims.append(_g_stat(rng.multinomial(n.sum(), pr), eb))
+    sims_a = np.array(sims)
+    return {
+        "e_min": round(e_min, 1),
+        "alpha": round(alpha, 2),
+        "counts": n.tolist(),
+        "completeness": [round(float(x), 2) for x in w],
+        "rate_per_d_corrected": round(float(n.sum() / expo.sum()), 3),
+        "G": round(g, 1),
+        "p": float(f"{(1 + np.sum(sims_a >= g)) / (1 + len(sims_a)):.2g}"),
+    }
+
+
+def _alpha_mle(eds: list[float], cut: float) -> tuple[float, int]:
+    """Cumulative FFD slope above cut (Clauset et al. 2009 MLE)."""
+    e = np.array([x for x in eds if x >= cut])
+    if len(e) < 10:
+        return 1.0, len(e)
+    return float(np.clip(len(e) / np.sum(np.log(e / cut)), 0.3, 3.0)), len(e)
 
 
 def compare(
@@ -516,8 +661,9 @@ def compare(
     out: str,
     min_sectors: int = 5,
     min_flares: int = 10,
+    boot: int = 200,
 ) -> dict[str, Any]:
-    """Seli agreement, false alarms, completeness and a constant-rate test."""
+    """Seli agreement, false alarms, completeness and constant-rate tests."""
     from scipy.stats import chi2
 
     plan = json.loads(Path(plan_json).read_text())
@@ -598,7 +744,13 @@ def compare(
             "max": round(float(max(spread)), 1),
         }
 
-    # 4. constant-rate test: flares above 3x the star's worst-sector ED50
+    # 4. constant-rate test: flares above 3x the star's worst-sector ED50.
+    # From here on ED is relative to all the light in the aperture
+    # (_aperture_units), so a change of CROWDSAP between sectors is not read
+    # as a change of flare rate.
+    bystar = collections.defaultdict(list)
+    for r in obs:
+        bystar[r["tic"]].append(_aperture_units(r))
     tests = []
     for tic, rs in sorted(bystar.items()):
         if len(rs) < min_sectors:
@@ -627,6 +779,34 @@ def compare(
             }
         )
     res["constant_rate_test"] = tests
+
+    # 5. the same, but each sector weighted by its own completeness, which
+    # lets the cut come down from 3x the worst sector's ED50 to the star's
+    # median ED50 (primary) and 2x it (check). alpha from flares above the
+    # old cut, where every sector is complete; varied by +-0.3 as a check.
+    rng = np.random.default_rng(20261130)
+    wtests = []
+    for x in tests:
+        rs = sorted(bystar[x["tic"]], key=lambda r: r["sector"])
+        v = [e for e in (_ed50(r["inj"]) for r in rs) if e]
+        alpha, n_a = _alpha_mle([f["ed"] for r in rs for f in r["flares"]], x["ed_cut"])
+        e_med = float(np.median(v))
+        row: dict[str, Any] = {
+            "tic": x["tic"],
+            "alpha": round(alpha, 2),
+            "alpha_from_n": n_a,
+            "p_3x_worst": x["p"],
+        }
+        for name, e_min, a in (
+            ("median_ed50", e_med, alpha),
+            ("2x_median_ed50", 2 * e_med, alpha),
+            ("median_ed50_alpha-0.3", e_med, alpha - 0.3),
+            ("median_ed50_alpha+0.3", e_med, alpha + 0.3),
+        ):
+            b = boot if name == "median_ed50" else max(boot // 4, 20)
+            row[name] = weighted_rate_test(rs, e_min, max(a, 0.2), rng, boot=b)
+        wtests.append(row)
+    res["completeness_weighted_test"] = wtests
     Path(out).write_text(json.dumps(res, indent=1))
     return res
 
@@ -659,8 +839,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--trials",
         type=int,
-        default=5,
-        help="injection trials per sector (8 flares each)",
+        default=25,
+        help=(
+            "injection trials per sector (8 flares each); 5 was too few: the "
+            "ED50 spread within a star fell from 3.2x to 2.0x going to 25"
+        ),
     )
     p = sub.add_parser("compare")
     p.add_argument("--plan", required=True)
@@ -668,6 +851,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--observed", required=True)
     p.add_argument("--inverted", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument(
+        "--boot",
+        type=int,
+        default=200,
+        help="injection resamples for the weighted test (x10 count draws)",
+    )
     a = ap.parse_args(argv)
     if a.cmd == "pick":
         r = pick(
@@ -685,9 +874,13 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "search":
         r = search(a.lc_dir, a.out, a.workers, a.inverted, a.trials)
     else:
-        r = compare(a.plan, a.seli_dir, a.observed, a.inverted, a.out)
+        r = compare(a.plan, a.seli_dir, a.observed, a.inverted, a.out, boot=a.boot)
         r["constant_rate_test"] = [
             f"TIC {x['tic']} p={x['p']}" for x in r["constant_rate_test"]
+        ]
+        r["completeness_weighted_test"] = [
+            f"TIC {x['tic']} p={x['median_ed50']['p']} (2x: {x['2x_median_ed50']['p']})"
+            for x in r["completeness_weighted_test"]
         ]
     print(json.dumps(r, indent=1))
     return 1 if a.cmd == "fetch" and r["failed"] else 0

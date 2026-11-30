@@ -1823,7 +1823,7 @@ are in their catalogue depending on ED. On the 74 sectors of stars Seli lists
 with no flare we find 4.
 
 **Completeness.** Davenport-template flares injected into the real flux, 40 per
-sector: recovery is 9% at 3-5 sigma peak amplitude, 56% at 5-10, 89% at 10-30.
+sector (200 since, below): recovery is 9% at 3-5 sigma peak amplitude, 56% at 5-10, 89% at 10-30.
 The ED where half are recovered varies by a median 3.2x (up to 16x) between the
 sectors of one star, so raw counts across years cannot be compared.
 
@@ -1842,3 +1842,60 @@ So the detector works on these stars once rotation is removed, and agrees with
 Seli where both look. The blunt cut (3x the worst sector's ED50) throws away
 most flares; the next step is a test that uses each sector's completeness
 curve instead, then the full nearby sample.
+
+### Per-sector completeness in the test (2026-11-30)
+
+`compare` now also runs `weighted_rate_test`: the expected count in sector *i*
+is R x T_i x w_i, where w_i is the fraction of a power-law FFD's flares above
+the cut that the sector keeps. w_i comes from the sector's own injections: a
+logistic in log ED, one midpoint per sector, slope and ceiling shared by the
+star, counting an injection as found only if it passes the shape test with
+measured ED above the cut. The FFD slope is fitted to the star's flares above
+the old cut, where every sector is complete. The statistic is the Poisson
+deviance; its p comes from simulation that also refits w_i to resampled
+injections, so the noise of the completeness estimate is in the null. The cut
+comes down from 3x the worst sector's ED50 to the star's median ED50 (2x it
+and slope +-0.3 as checks), which keeps 3-10x more flares.
+
+Two things changed the answer more than the test did:
+
+- **40 injections a sector were too few.** With 200 (`--trials 25`, now the
+  default; 96 s of CPU per sector) the within-star ED50 spread falls from a
+  median 3.2x to 2.0x (max 16x to 5x): most of it was noise. The blunt test
+  moves with it: TIC 150359500 goes from p = 0.006 to 0.3, TIC 294750180 from
+  0.03 to 0.005.
+- **The catalogue's crowding changes between sectors.** PDCSAP removes
+  (1 - CROWDSAP) of the aperture flux as other stars' light, so a flare's ED
+  scales as 1/CROWDSAP. For TIC 294750180 it goes from 0.48 to 0.71 at sector
+  39 (a TIC update; TESS magnitude 9.02 to 9.28), which cuts every later ED by
+  1.5x and looked like the flare rate halving (p = 1e-4). 14 of the 50 stars
+  have CROWDSAP varying by more than 5%. The rate tests now use ED x CROWDSAP,
+  relative to all the light in the aperture.
+
+18 stars tested (200 injections a sector, crowding-corrected, p from 10,000
+simulations for the three lowest):
+
+| TIC | sectors | flares above cut | p (median ED50) | p (2x) | slope +-0.3 |
+|---|---|---|---|---|---|
+| 220433364 | 28 | 778 | 0.0008 | 0.007 | 0.004, 0.004 |
+| 150359500 | 42 | 1,289 | 0.0011 | 0.08 | 0.004, 0.004 |
+| 294750180 | 28 | 332 | 0.04 | 0.11 | 0.004, 0.05 |
+| 138362758 | 5 | 84 | 0.06 | 0.008 | 0.07, 0.06 |
+| the other 14 | | | 0.08-1 | 0.14-0.96 | |
+
+With 18 tests the Bonferroni line is 0.0028. Two stars cross it at the primary
+cut and neither at 2x:
+
+- **TIC 220433364** shares light with TIC 220433363 (CROWDSAP 0.34), so its
+  light curve holds both stars' flares; its partner gives p = 0.08. Which star
+  varies, if either, cannot be told from TESS alone.
+- **TIC 150359500** (CROWDSAP 0.99) has corrected rates of 2.6, 1.9, 1.9, 1.9,
+  2.4 and 2.2 per day in TESS years 1, 3, 5, 6, 7 and 8 (sectors 1-13 = year 1),
+  but most of the excess is from single sectors (1, 2, 13 and 39 run 1.5-2x the
+  mean), not a smooth trend.
+
+So the test rejects a constant rate for one clean star, and what it detects is
+sector-to-sector scatter more than a cycle. A cycle test needs the long-term
+part separated from that scatter, for example year-binned rates judged against
+the star's own sector-level overdispersion, before the full nearby sample is
+worth running.

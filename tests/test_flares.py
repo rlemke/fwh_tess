@@ -44,3 +44,50 @@ def test_injection_records_every_flare():
     inj = F.inject_and_recover(t, f, q, [], np.random.default_rng(0), trials=1, per=4)
     assert len(inj) == 4
     assert all(i["rec"] for i in inj if i["amp"] > 0.03)
+
+
+def _synthetic_star(rng, rates, mids, k=4.0, alpha=1.0, e_min=5.0, n_inj=200):
+    """Sectors with a known flare rate and known completeness p_i(E)."""
+    rs = []
+    for rate, m in zip(rates, mids):
+        p = lambda e, m=m: 0.95 / (1 + np.exp(-k * (np.log10(e) - m)))
+        e_inj = 10 ** rng.uniform(-1, 3, n_inj)
+        inj = [
+            {"ed_true": e, "rec": bool(rng.random() < p(e)), "ed_rec": e} for e in e_inj
+        ]
+        # true flares above e_min / 10 from N(>E) ~ E**-alpha, kept with p(E)
+        lo = e_min / 10
+        n_true = rng.poisson(rate * 20.0 * 10**alpha)
+        eds = lo * rng.random(n_true) ** (-1 / alpha)
+        flares = [{"ed": e} for e in eds if rng.random() < p(e)]
+        rs.append({"meta": {"t_obs_d": 20.0}, "inj": inj, "flares": flares})
+    return rs
+
+
+def test_weighted_rate_test_allows_for_completeness():
+    rng = np.random.default_rng(3)
+    mids = [0.3, 0.9, 0.5, 1.1, 0.4, 0.8]  # ED50 varies 6x between sectors
+    flat = _synthetic_star(rng, [1.0] * 6, mids)
+    r = F.weighted_rate_test(flat, 5.0, 1.0, rng, boot=20)
+    assert r["p"] > 0.01
+    # the naive test on the same counts sees the completeness as a rate change
+    n = np.array(r["counts"])
+    assert F._g_stat(n, np.ones(6)) > 1.5 * F._g_stat(n, np.array(r["completeness"]))
+    varying = _synthetic_star(rng, [1.0, 1.0, 1.0, 2.5, 2.5, 2.5], mids)
+    assert F.weighted_rate_test(varying, 5.0, 1.0, rng, boot=20)["p"] < 0.01
+
+
+def test_aperture_units_scale_ed_by_crowdsap():
+    r = {
+        "meta": {"crowdsap": 0.5},
+        "flares": [{"ed": 10.0}],
+        "inj": [
+            {"ed_true": 4.0, "rec": True, "ed_rec": 3.0},
+            {"ed_true": 2.0, "rec": False, "ed_rec": None},
+        ],
+    }
+    s = F._aperture_units(r)
+    assert s["flares"][0]["ed"] == 5.0
+    assert s["inj"][0]["ed_true"] == 2.0 and s["inj"][0]["ed_rec"] == 1.5
+    assert s["inj"][1]["ed_rec"] is None
+    assert r["flares"][0]["ed"] == 10.0
