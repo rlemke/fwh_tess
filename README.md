@@ -86,6 +86,7 @@ Every term, field and outcome — ours and SPOC's `tce_*` columns — is defined
 | `_manifest.py` | which stars the sector observed, from the bucket itself |
 | `pilot.py` | `python -m tesstransit.pilot` — stratified sample → search → match |
 | `inject.py` | `python -m tesstransit.inject` — synthetic transits into the real light curves of a sample run's no-TCE stars → search → recovered or not |
+| `flares.py` | `python -m tesstransit.flares` — flares in each sector (rotation removed, shape test), upside-down false alarms, injected completeness, and a constant-rate test per star against Seli et al. 2025 (pilot) |
 | `multisector.py` | `python -m tesstransit.multisector` — each sector flattened, then stitched and searched as one light curve (1 d to half the baseline), scored against SPOC's multi-sector TCEs |
 | `vet.py` | `python -m tesstransit.vet` — odd/even, secondary-eclipse and V-shape tests at a signal's ephemeris; thresholds measured on recovered CP/KP planets vs EB TOIs |
 | `ttv.py` | `python -m tesstransit.ttv` — each transit timed on the stitched light curve, O − C against the best fixed period |

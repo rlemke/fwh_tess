@@ -1780,3 +1780,65 @@ The upside-down signals split by period:
 Next: a longer after-window (60-90 min, or one scaled to the flare's height)
 would address the first group. The second group needs a stricter detection
 threshold on M dwarfs, which applies to both passes.
+
+## Flare rates of nearby M dwarfs: pilot (2026-11-29)
+
+Can TESS flare rates show an M dwarf's activity changing over the years? Wainer
+et al. 2026 (arXiv 2607.12883) scored flare-rate changes by eye in the
+continuous viewing zone, and Crowley et al. 2024 (MNRAS 530, 457) found rate
+changes in 658 K7-M5 stars from flare catalogues without looking for cycles.
+What neither does is test each star against a constant rate with its own
+sector sampling and its own per-sector completeness. This pilot checks whether
+the detector is good enough to try (`python -m tesstransit.flares`; the method
+is in its docstring).
+
+**Sample.** 50 stars from the 348 nearby M dwarfs of the stitched search:
+the 30 with the most flares in Seli et al. 2025 (Zenodo 14179313, sectors
+1-69), 10 others Seli lists, and 10 Seli lists with no flare as a check on false
+detections. 478 star-sectors from sectors 1-108; 0.94 GB fetched in 23 s;
+the search took 143 s on 8 processes (about 2.4 CPU-s per sector, injections
+included).
+
+**Fast rotators fake flares.** With a plain 3 h running median, the light
+curves upside down gave 1,399 "flares", 999 of them on one blended pair
+(TIC 220433363/220433364) and most of the rest on stars spinning in
+0.3-0.5 d with 5-10% peak-to-peak. They are long and symmetric (median 108 min,
+peak halfway through): rotation maxima the median cannot follow. Removing a
+3-harmonic fit of the rotation period first (Lomb-Scargle power > 0.2,
+P < 2 d) and requiring the peak in the first 35% of the event leaves:
+
+| | right way up | upside down |
+|---|---|---|
+| Seli-rich (30 stars) | 8,442 | 113 |
+| Seli-modest (10) | 251 | 0 |
+| Seli no-flare (10) | 5 | 0 |
+
+One star with a "significant" rate change before the fix (TIC 273305007,
+p = 3e-4) is constant after it (p = 0.96).
+
+**Against Seli et al. 2025** (sectors 1-69): we recover 91% of their flares
+with ED 1-30 s (336 of 368) and 81% of those below 1 s. We find about 1.5x as
+many as they list (6,240 against 4,302 on the rich stars); 32-67% of ours
+are in their catalogue depending on ED. On the 74 sectors of stars Seli lists
+with no flare we find 4.
+
+**Completeness.** Davenport-template flares injected into the real flux, 40 per
+sector: recovery is 9% at 3-5 sigma peak amplitude, 56% at 5-10, 89% at 10-30.
+The ED where half are recovered varies by a median 3.2x (up to 16x) between the
+sectors of one star, so raw counts across years cannot be compared.
+
+**Constant-rate test.** For the 17 stars with at least 5 sectors and 10 flares
+above 3x their worst sector's half-completeness ED, a chi-squared of the
+per-sector counts against a constant rate: TIC 150359500 p = 0.006 (42
+sectors; 0.18/d in 2018 to 0.26/d in 2025), TIC 294750180 p = 0.03,
+TIC 220433364 p = 0.05; the rest 0.1-0.96. With 17 tests, p = 0.006 is not
+significant on its own (Bonferroni 0.1). The blended pair is sensitive to the
+cut: when injected flares did not have to pass the shape test, its cut was
+38-75 s and its p 0.004-0.011, with its rate going from about 0.35 to 0.6 per
+day after 2023; with the shape test applied to injections too, as the module
+does, the cut is 119-150 s and the change is not significant.
+
+So the detector works on these stars once rotation is removed, and agrees with
+Seli where both look. The blunt cut (3x the worst sector's ED50) throws away
+most flares; the next step is a test that uses each sector's completeness
+curve instead, then the full nearby sample.
