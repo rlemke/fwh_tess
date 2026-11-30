@@ -1817,7 +1817,9 @@ One star with a "significant" rate change before the fix (TIC 273305007,
 p = 3e-4) is constant after it (p = 0.96).
 
 **Against Seli et al. 2025** (sectors 1-69): we recover 91% of their flares
-with ED 1-30 s (336 of 368) and 81% of those below 1 s. We find about 1.5x as
+with ED above 30 s, 89% at 10-30 s, 79% at 3-10 s and about 55% below 3 s
+(corrected 2026-11-30: their ED is in minutes, and the first version of this
+comparison read it as seconds). We find about 1.5x as
 many as they list (6,240 against 4,302 on the rich stars); 32-67% of ours
 are in their catalogue depending on ED. On the 74 sectors of stars Seli lists
 with no flare we find 4.
@@ -1979,9 +1981,7 @@ not a spacecraft event.
 Two reasons for caution:
 
 - **Seli et al. 2025 list only 2 flares on this star in sectors 1-69, where we
-  find 94.** At 17% amplitude these are not marginal, so the gap is
-  more likely a difference in what was searched than in what is there. That
-  needs settling before anything else.
+  find 94** (the next section explains why).
 - **The weighted test at twice the cut gives p = 0.26.** Above ED 80 s there
   are too few flares in the late seasons to say much either way.
 
@@ -1990,6 +1990,37 @@ only. It misses the line (p = 0.0026), and its weighted test is 0.14.
 
 The method now finds what it was built to find: one quiet, well-sampled star whose
 flare rate falls steadily over seven years, with the obvious instrumental
-explanations checked. Next: work out why Seli et al. miss this star's flares
-(their per-star search limits, or a light-curve product difference), and look
-for other records of its activity (ground-based monitoring, X-ray, H-alpha).
+explanations checked. Next: look for other records of its activity
+(ground-based monitoring, X-ray, H-alpha).
+
+### Why Seli et al. miss this star's flares
+
+Not because the flares are marginal. The largest ones Seli lacks reach 130% and 170% above the
+star's light (sectors 7 and 10), and Seli's two flares (sector 8) are among ours.
+The cause is a noise cut Seli et al. apply before searching (A&A 694, A161, 2025,
+section 2.1). A sector's light curve is searched only if a 31-point (1 h) running
+median keeps more than 40% of its scatter, STD(smoothed) / STD(raw) > 0.4.
+That keeps variable stars and drops about 60% of all light curves. A quiet faint star whose
+scatter is white noise fails it, because 31 points of white noise smooth to
+about 0.18 of their scatter whatever flares the star has.
+
+Recomputed here with PDCSAP and a 31-point running median (their exact recipe
+may differ a little), TIC 177036977 scores 0.19-0.37 in all 30 of its sectors
+1-69: none passes. The same holds wherever Seli's recall of our large flares (at
+least 10 sigma and 8 cadences) is poor:
+
+| TIC | Tmag | sectors passing 0.4 | our large flares in failing sectors | Seli flares in failing sectors |
+|---|---|---|---|---|
+| 177036977 | 13.7 | 0 of 30 | 73 | 2 |
+| 33880418 | 13.5 | 9 of 33 | 16 | 0 |
+| 25153167 | 13.6 | 13 of 34 | 21 | 2 |
+| 167525513 | 13.5 | 21 of 32 | 13 | 0 |
+| 176955267 | 11.3 | 11 of 31 | 132 | 0 |
+| 231815113 | 12.9 | 1 of 20 | 15 | 0 |
+| 150359500, 220473309, 272232401 | 8.3-9.7 | all | 0 | 0 |
+
+So Seli's catalogue is not a census of the flares on quiet stars. The paper says
+as much ("virtually no false positives, at the expense of relatively low
+completeness ... might not be the optimal choice for ... calculating flare
+rates"). Their cut throws out exactly the quiet, slowly rotating M dwarfs whose
+activity cycles this project is after.

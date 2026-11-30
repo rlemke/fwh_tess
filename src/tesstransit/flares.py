@@ -403,7 +403,9 @@ def _read_seli(
     ):
         with open(os.path.join(seli_dir, name)) as fh:
             for r in csv.DictReader(fh):
-                ed = float(r["ED"]) if has_ed else None
+                # Seli et al. give ED in MINUTES (their Table 3 header); ours
+                # is seconds. Reading theirs as seconds put every bin 60x off.
+                ed = 60.0 * float(r["ED"]) if has_ed else None
                 flares[(int(r["TIC"]), int(r["sector"]))].append(
                     (float(r["peak_time"]), ed)
                 )
