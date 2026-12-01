@@ -2103,3 +2103,28 @@ other records of its activity, e.g. the eROSITA-DE all-sky survey (the star,
 at Galactic longitude ~277°, is in the German half), and whether
 H-alpha spectra or ground-based flare monitoring exist from early and late
 in the TESS baseline.
+
+### Other records of TIC 177036977's activity (2026-12-01)
+
+Neither can test the decline. The one X-ray record is a single 11-day
+visit, and the only archive checked (ESO's) has no spectra of the star.
+
+- **eROSITA (eRASS1, public DR1):** detected as 1eRASS J065109.0-664205,
+  2.1" from the Gaia position (error radius 1.9"). The scans fall between
+  MJD 58829 and 58840, i.e. 2019-12-15 to 12-26. That is between TESS
+  seasons 1 and 2, when the flare rate was still high. It gives 48 counts
+  in 1,216 s of exposure, a 0.2-2.3 keV flux of (3.7 ± 0.6)e-14 erg/s/cm²
+  and an Lx of about 4e27 erg/s at 30.9 pc. Lbol is about 0.004 Lsun,
+  estimated from M_T ≈ 11.3, so Lx/Lbol is about 2e-4 (log ≈ -3.6): active
+  but below saturation. The later scans (eRASS2-5, 2020-2022) are not
+  public, so the X-ray record has one epoch and no trend.
+- **Not in ROSAT (2RXS, faint/bright source catalogues), XMM (5XMM-DR15,
+  slew survey) or Swift (2SXPS).** All were checked within 108" at HEASARC.
+  The ROSAT limit (a few 1e-13) is above the eROSITA flux, so missing from
+  ROSAT says nothing.
+- **ESO archive:** no reduced products (ObsCore) and no raw frames within
+  36", so there are no archival spectra for H-alpha, early or late.
+
+An independent test needs new data: the eROSITA-DE scans from 2020-2022
+once they are released, or new H-alpha / flare monitoring set against TESS's
+2018-2019 rate.
