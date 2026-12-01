@@ -2024,3 +2024,52 @@ as much ("virtually no false positives, at the expense of relatively low
 completeness ... might not be the optimal choice for ... calculating flare
 rates"). Their cut throws out exactly the quiet, slowly rotating M dwarfs whose
 activity cycles this project is after.
+
+### Checking TIC 177036977 against the instrument (2026-12-01)
+
+Could anything that changes from sector to sector make its decline? Each check
+uses the same flares and cut as the season test (ED 39.8 s in aperture units).
+
+- **Camera and CCD.** All 40 sectors are on camera 4; the star moves through
+  CCDs 1-4 within every season. Grouping sectors by CCD explains almost nothing
+  (2 ΔlnL 4.3 for three more rates, against 32.6 for the seasons), and the
+  decline is there on each CCD: CCD 1 0.36, 0.41, 0.29, 0.03 flares a day by
+  season, CCD 2 0.44, 0.34, 0.13, 0.00, CCD 3 0.20, 0.28, 0.19, 0.09.
+- **Cadence and processing.** Every sector is 120 s. The light curves span SPOC
+  5.0.9 to 5.0.126 (data releases 38-134); a rate per release fits worse than a
+  rate per season (AIC gain 9 against 27).
+- **PDC and the quality mask.** The same detector on SAP flux finds 41, 42, 18,
+  10 flares above the cut by season (PDCSAP 38, 39, 17, 7). With no quality
+  mask at all PDCSAP gives exactly the same counts, so neither PDC nor the
+  flags take flares out of the late sectors.
+- **Recovery by flare size.** Injections found above the cut, by true ED in
+  units of the cut, season by season: 1-2: 0.39, 0.35, 0.32, 0.36; 2-4: 0.62,
+  0.67, 0.67, 0.69; 4-8: 0.79, 0.79, 0.86, 0.86; above 8: 0.90-0.96. Flat.
+- **The other stars.** The 34 other long-sample stars with at least 10 flares,
+  mostly on the same camera in the same sectors, keep their rate: from sectors
+  1-39 to 61-98 the pooled ratio is 1.02 (median per star 0.95). TIC 177036977
+  falls to 0.35, the lowest of the 35. Under the pooled ratio, 24 or fewer late
+  flares out of 101 has p = 6e-7 (binomial; this ignores sector-to-sector
+  scatter, which the season test includes, and the split at sector 39 was
+  chosen after seeing the data). Next is TIC 220473309 at 0.72, p = 8e-5.
+
+**The flare sizes do not fall evenly.** Flares by ED in units of the cut:
+
+| season | 1-2 | 2-4 | 4-8 | above 8 | median peak |
+|---|---|---|---|---|---|
+| s1-12 | 14 | 18 | 2 | 4 | 17% |
+| s27-39 | 21 | 11 | 6 | 1 | 15% |
+| s61-69 | 7 | 7 | 3 | 0 | 17% |
+| s87-98 | 1 | 3 | 0 | 3 | 44% |
+
+The small flares fall by a factor of 15-20, the large ones (4x the cut and
+up: 6, 7, 3, 3) by about 2. The ED distributions of the first two seasons and
+the last two differ at p = 0.08 (KS), so the shape change is not significant
+with 24 late flares. A detection loss would remove the small flares first,
+but the injections show none, in PDCSAP or SAP.
+
+So nothing on the instrument side found here makes the decline. Not yet
+checked: whether the flares come from this star at all. A flaring neighbour
+inside the aperture whose share of the light changed (proper motion, a new
+aperture) would look the same; the flux-weighted centroid during flares,
+against where the target sits, would say.
