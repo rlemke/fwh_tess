@@ -2073,3 +2073,33 @@ checked: whether the flares come from this star at all. A flaring neighbour
 inside the aperture whose share of the light changed (proper motion, a new
 aperture) would look the same; the flux-weighted centroid during flares,
 against where the target sits, would say.
+
+### Are the flares TIC 177036977's? (2026-12-01)
+
+Yes, as far as TESS can tell. A source adding a fraction f of the aperture's
+light moves the flux-weighted centroid (MOM_CENTR) by f/(1+f) times its
+distance from the quiet-star centroid. A least-squares fit over each flare's
+cadences gives where the flare's light comes from; the target's position comes
+from the WCS in the light curve's APERTURE extension, and offsets are turned to
+arcsec east and north so all 40 sectors compare.
+
+- **101 flares above the cut: 92 come from within 5" of the target, all 101
+  within 10"** (a pixel is 21"). The median offset is 1.1" west, 0.2" south,
+  with a spread of 1.9" and 1.3" from flare to flare; the quiet-star centroid
+  itself sits 2.3" from the WCS position, with a 2.6" spread from sector to sector.
+- **The same place in every season:** median offsets (east, north) of -1.1,
+  -0.3 / -1.6, -0.3 / -0.8, +0.5 / +0.9, -0.1 arcsec for seasons 1-4. The
+  largest flares (peak 1-2x the star's light, offsets measured to 0.1-0.3")
+  lie 1-4" away, early and late alike.
+- **No neighbour that close.** The nearest TIC/Gaia source is 25" away
+  (TIC 177036976, Tmag 16.0, parallax 2.2 mas, so a background star); the
+  next is 27" (Tmag 18-19). A flare from either would pull the centroid
+  20-25" toward it.
+
+So the flares are from the M dwarf itself (or a companion Gaia does not
+resolve), and the falling rate is not a neighbour leaving the aperture.
+Instrumental checks (previous section) and source checks both pass. Next:
+other records of its activity, e.g. the eROSITA-DE all-sky survey (the star,
+at Galactic longitude ~277°, is in the German half), and whether
+H-alpha spectra or ground-based flare monitoring exist from early and late
+in the TESS baseline.
