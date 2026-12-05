@@ -2128,3 +2128,29 @@ visit, and the only archive checked (ESO's) has no spectra of the star.
 An independent test needs new data: the eROSITA-DE scans from 2020-2022
 once they are released, or new H-alpha / flare monitoring set against TESS's
 2018-2019 rate.
+
+### Watching Rubin's alerts (2026-12-04)
+
+Rubin Observatory's 10-year survey (LSST) covers this star: RA 102.8°, Dec
+−66.7°, V 17.1, B 18.5. That should leave the blue bands (u, g), where a flare
+is brightest, below Rubin's single-exposure saturation of about 16–17 mag; the
+redder bands may saturate.
+
+- **The alerts are public.** A flare during an exposure becomes an alert. The
+  Fink broker serves alerts without an account
+  (`https://api.lsst.fink-portal.org`). `tools/rubin_watch.py` asks Fink every
+  Monday (launchd, 09:40) for every detection within 10" of the star's current
+  position, moved along its proper motion. New detections go to stdout,
+  `~/.facetwork/rubin-watch.log` and a macOS notification.
+  - Positive control: on a known alert object it returned all 28 detections.
+  - At this star: none so far (checked 2026-12-04).
+- **Expect about one flare in ten years.** At the recent rate (~0.05 a day,
+  each lasting minutes), a 30-second exposure lands on a flare about 0.07% of
+  the time. Over ~800 visits in all bands that is about one detection. The
+  watch costs nothing, but cannot test the decline by itself.
+- **The test that could work needs data rights.** Ten years of g-band
+  brightness would show whether the star's quiescent level drifts with an
+  activity cycle, a second, independent measure of the decline. Rubin's
+  catalogue releases are reserved for about two years to researchers at US and
+  Chilean institutions and partner programmes; the first full release is not
+  out yet. Revisit when it is announced, or when a release becomes public.
