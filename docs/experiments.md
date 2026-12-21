@@ -2343,3 +2343,72 @@ These sectors are noisier: without a veto the upside-down rate is 17% against
 adopted: D (`lean0`, SNR ≥ 6)**, because it keeps deep-transit completeness
 (83% in development, 71% here). E is the stricter list when false alarms
 cost more than misses.
+
+
+## A classifier for single events, and a fourth hold-out (sectors 40-55, 2026-12-21)
+
+`classify.py` trains a small 1-D CNN on candidates that need no real planet.
+Positives are transits injected into the no-TCE control stars, as the detector
+recovered them; negatives are the candidates the detector finds in the same
+stars. Each candidate gets two views (±3 durations in 64 bins, ±max(2.5 d,
+5 durations) in 128 bins). Each view has five channels: flux, background, the two
+flux-weighted centroids (`MOM_CENTR1/2`, already in the light-curve file), and
+fill. The detector's scalar features go in as well. Five models are trained,
+each with a fifth of the STARS held out, so every training candidate also has
+an out-of-fold score. No Planet Hunters star is a control, so the PHT list
+never enters training.
+
+**Upside-down negatives alone were not enough.** Trained on those alone, the
+classifier at 0.8 passed 9 of 1,559 control stars upside down, but 35 of the
+same stars in the observed flux. Without the classifier the two rates agree
+(211 vs 210), which is why the upside-down search measures false alarms
+fairly. A model trained against upside-down artefacts learns what an
+inverted artefact looks like, and real-flux artefacts get past it. The
+observed candidates of control stars were then added as negatives too.
+PHT's rate predicts about 0.2 real single events among them. The
+false-alarm rate reported for the classifier is the LARGER of the two control
+rates. The observed rate also counts any real signal, so it is an upper bound.
+
+Development, sectors 1-39, SNR >= 6, out of fold (injection recovery for
+300-1,000 / 1,000-3,000 / 3,000-10,000 ppm). Thresholds were chosen on the
+control columns before the PHT column was looked at:
+
+| Veto | PHT single | Upside down | Observed controls | Injections |
+|---|---|---|---|---|
+| none | 78/92 | 13.5% | 210 (13.5%) | 21/63/86% |
+| lean0 | 71/92 | 3.5% | 39 (2.5%) | 17/58/83% |
+| cnn50 | 75/92 | 1.5% | 36 (2.3%) | 18/60/84% |
+| cnn80 | 72/92 | 0.4% | 22 (1.4%) | 17/58/82% |
+| cnn90 | 70/92 | 0.4% | 17 (1.1%) | 15/56/81% |
+
+Pre-registered (`runs/cnn/prereg-s40-55.md`, model trained on 1-39 only). F
+(cnn80, SNR 6) needed >= 65% recall and <= 2.5% false alarms. G (cnn50) needed
+>= 70% and <= 3.5%. The sectors 40-55 PHT events had already served as the lean0
+hold-out, so the model had never seen them, but I had.
+
+| Veto | PHT single | Periodic | Upside down | Observed controls | Injections |
+|---|---|---|---|---|---|
+| none | 20/22 | 24/31 | 17.0% | 101 (15.8%) | 17/52/74% |
+| lean0 | 18/22 | 22/31 | 4.4% | 18 (2.8%) | 13/47/71% |
+| **cnn80 (F)** | **19/22** | 20/31 | 0.9% | 9 (1.4%) | 13/47/70% |
+| **cnn50 (G)** | **19/22** | 20/31 | 2.2% | 16 (2.5%) | 14/49/72% |
+
+Both passed: F at 1.4%, G at 2.5%. Pooled over sectors 1-55, cnn80 finds
+91/114 single events (80%), with 0.6% upside-down and 1.4% observed false
+alarms. lean0 found 89/114 with 3.7% and 2.6%. In 40-55 the classifier
+lost two periodic PHT events that lean0 kept (20 vs 22 of 31); in 1-39 it did
+not (27 vs 27). Shallow events are still the limit: below 1,000 ppm, about 15%
+of injections are recovered at any setting, because the box detector misses
+them, not the veto.
+
+Reproduce (training takes about 100 s on 8 CPU threads, and building the
+views about a minute per year)::
+
+    python -m tesstransit.classify build --run RUN --lc-dir LC --out RUN/views.npz
+    python -m tesstransit.classify train --views Y1/views.npz Y2/views.npz Y3/views.npz --out dev.pt
+    python -m tesstransit.classify score --model dev.pt --views RUN/views.npz --run RUN [--oof RUN/oof.npy]
+    python -m tesstransit.singles match --plan RUN/plan.json \
+        --observed RUN/observed-cnn.jsonl --inverted RUN/inverted-cnn.jsonl --out RUN/match-cnn.json
+
+Needs the `ml` extra (torch). The default veto stays lean0, since cnn80
+needs a trained model beside the run.

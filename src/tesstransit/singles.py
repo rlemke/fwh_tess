@@ -871,6 +871,17 @@ VETOES: dict[str, Any] = {
     "all-reg+mc10": lambda e: VETOES["all-reg"](e) and _transit_wins(e, 10.0),
 }
 
+# The classifier's vetoes (classify.py writes e["cnn"]); an event it did not
+# score passes, so a missing score can only overstate the false alarms.
+CNN_THRESHOLDS = (0.5, 0.8, 0.9, 0.95, 0.98, 0.99)
+for _th in CNN_THRESHOLDS:
+    VETOES[f"cnn{round(_th * 100)}"] = lambda e, th=_th: (
+        e["edge_d"] >= 0.25 and e.get("cnn", 1.0) >= th
+    )
+    VETOES[f"lean0+cnn{round(_th * 100)}"] = lambda e, th=_th: (
+        VETOES["lean0"](e) and e.get("cnn", 1.0) >= th
+    )
+
 
 def _read(path: str) -> list[dict[str, Any]]:
     return [json.loads(ln) for ln in Path(path).read_text().splitlines() if ln.strip()]

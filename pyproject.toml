@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 wotan = ["wotan>=1.10"]   # biweight detrending (pulls numba)
+ml = ["torch>=2.4"]        # classify.py: the single-transit classifier
 dev = ["pytest>=7.0", "ruff>=0.8.0", "wotan>=1.10"]
 
 [project.entry-points."facetwork.domains"]
