@@ -357,6 +357,47 @@ def bkg_excess(
     return delta, float(delta / s) if s > 0 else 0.0
 
 
+def background_regression(
+    t: np.ndarray,
+    flat: np.ndarray,
+    bkg: np.ndarray,
+    t0: float,
+    dur: float,
+    depth: float,
+) -> tuple[float, float]:
+    """Does the dip survive a background term? ``(depth_kept, bkg_t)``.
+
+    Over ±max(1 d, 3 durations) the flux is fitted as baseline + box +
+    c × background (background minus its running median, like the flux). If
+    the background caused the dip, the box depth falls once the background term
+    is in: ``depth_kept`` is the fitted box depth over the box-only depth.
+    ``bkg_t`` is c over its standard error, i.e. whether the flux follows the
+    background at all. A faint star's background wiggles more than the transit
+    is deep, which is what made the plain ratio (``bkg_ratio``) reject real
+    planets; a regression only removes what the flux actually tracks.
+    """
+    w = max(1.0, 3 * dur)
+    sel = np.abs(t - t0) < w
+    if sel.sum() < 50 or depth <= 0:
+        return 1.0, 0.0
+    tt, y = t[sel], flat[sel] - 1.0
+    r = bkg - sr.running_median(t, bkg, max(1.0, 4 * dur))
+    b = r[sel] - np.median(r[sel])
+    box = (np.abs(tt - t0) < dur / 2).astype(float)
+    if box.sum() < 3 or np.std(b) == 0:
+        return 1.0, 0.0
+    X = np.column_stack([np.ones_like(tt), -box, b])
+    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ coef
+    s2 = float(resid @ resid) / max(len(y) - 3, 1)
+    try:
+        cov = s2 * np.linalg.inv(X.T @ X)
+    except np.linalg.LinAlgError:
+        return 1.0, 0.0
+    se_c = float(np.sqrt(max(cov[2, 2], 1e-30)))
+    return float(coef[1] / depth), float(coef[2] / se_c)
+
+
 def asymmetry(
     t: np.ndarray, flat: np.ndarray, t0: float, dur: float, depth: float
 ) -> float:
@@ -429,6 +470,11 @@ def detect(
             continue
         dump = hard_t is not None and bool(np.any(np.abs(hard_t - t0) < d / 2))
         bd, bz = (0.0, 0.0) if bkg is None else bkg_excess(t, bkg, t0, d)
+        kept, bt = (
+            (1.0, 0.0)
+            if bkg is None
+            else background_regression(t, flats[li][1], bkg, t0, d, dep)
+        )
         events.append(
             {
                 "t0": round(t0, 5),
@@ -440,6 +486,8 @@ def detect(
                 "edge_d": round(float(np.min(np.abs(edges - t0))) - d / 2, 3),
                 "bkg_z": round(bz, 2),
                 "bkg_ratio": round(bd / dep, 3) if dep > 0 else 0.0,
+                "depth_kept": round(kept, 3),
+                "bkg_t": round(bt, 2),
                 "asym": round(asymmetry(t, flats[li][1], t0, d, dep), 3),
             }
         )
@@ -631,12 +679,19 @@ def wilson(k: int, n: int, z: float = 1.96) -> list[float]:
     return [round(100 * (c - h), 1), round(100 * (c + h), 1)]
 
 
+def _bkg_driven(e: dict[str, Any]) -> bool:
+    """The flux follows the background (|t| > 3) and less than half the dip survives it."""
+    return abs(e.get("bkg_t", 0.0)) > 3.0 and e.get("depth_kept", 1.0) < 0.5
+
+
 #: Candidate vetoes, compared side by side in the match table. ``edge``: the
 #: box ends less than 0.25 d from a segment edge (a ramp after a gap, or a
 #: transit the gap cut in half -- both exist, and the box cannot tell them
 #: apart). ``dump``: a momentum dump inside the box. ``bkg``: the background
 #: changed by more than half the dip's depth. ``asym``: the first half of the
-#: box is deeper than the second by more than half the depth (a flare, upside down).
+#: box is deeper than the second by more than half the depth (a flare, upside
+#: down). ``bkgreg``: see background_regression. ``all-reg``: all, with the
+#: regression in place of the ratio.
 VETOES: dict[str, Any] = {
     "none": lambda e: True,
     "edge": lambda e: e["edge_d"] >= 0.25,
@@ -644,6 +699,13 @@ VETOES: dict[str, Any] = {
     "bkg": lambda e: abs(e["bkg_ratio"]) <= 0.5,
     "asym": lambda e: e["asym"] >= -0.5,
     "bkg+asym": lambda e: abs(e["bkg_ratio"]) <= 0.5 and e["asym"] >= -0.5,
+    "bkgreg": lambda e: not _bkg_driven(e),
+    "all-reg": lambda e: (
+        e["edge_d"] >= 0.25
+        and not e["near_dump"]
+        and not _bkg_driven(e)
+        and e["asym"] >= -0.5
+    ),
     "all": lambda e: (
         e["edge_d"] >= 0.25
         and not e["near_dump"]

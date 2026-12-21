@@ -48,6 +48,21 @@ def test_event_on_a_gap_edge_is_flagged():
     assert all(not singles.VETOES["edge"](e) for e in near)
 
 
+def test_background_regression_separates_a_scattered_light_dip():
+    t, f = _lc(5, noise=300e-6)
+    rng = np.random.default_rng(9)
+    bkg = 0.01 + 2e-4 * rng.standard_normal(len(t))
+    bump = 4000e-6 * np.exp(-0.5 * ((t - 1344.0) / 0.1) ** 2)  # scattered light
+    bkg = bkg + bump
+    fake = f - bump  # over-subtracted: the flux dips by what the background rose
+    d = 6 / 24
+    kept, bt = singles.background_regression(t, fake, bkg, 1344.0, d, 3000e-6)
+    assert abs(bt) > 3 and kept < 0.5
+    real = f * (1 - singles.trapezoid(t, 1344.0, d, 3000e-6))
+    kept, bt = singles.background_regression(t, real, bkg - bump, 1344.0, d, 3000e-6)
+    assert kept > 0.8
+
+
 def test_reference_times_and_visibility():
     ref = {"epoch_btjd": 1300.0, "period_days": 10.0}
     assert singles.reference_times(ref, 1325, 1352) == [1330.0, 1340.0, 1350.0]

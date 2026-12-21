@@ -2244,3 +2244,34 @@ setting is adopted. Untested next steps:
 - a background test by regression (does the flux follow the background?);
 - a shape test against a transit model instead of a box;
 - requiring the dip in the SAP flux as well as the PDCSAP flux.
+
+### Background regression, and a second hold-out (sectors 27-39)
+
+`background_regression` fits the flux around an event (±max(1 d, 3
+durations)) as baseline + box + c × background. An event counts as
+background-driven when the flux follows the background (|c / SE| > 3) and
+less than half of the box depth survives the background term. This replaces
+the depth ratio inside the combined veto (`all-reg`).
+
+On sectors 1-26 (both years now development) it rejects no PHT single event at
+any threshold, where the ratio veto rejected up to 11. It removes few
+upside-down false alarms (1-2 per year) but more observed-direction ones (39 →
+35 and 53 → 47 at SNR 7). That is the expected sign: over-subtracted
+scattered light fakes a DIP, not a bump.
+
+Pre-registered before the search (`runs/pht-prereg-s27-39.md`): `all-reg` at
+SNR ≥ 8, to pass with PHT single recall ≥ 50% and upside-down rate ≤ 4.5%.
+The development pool gave 47/79 and 33/1039 (3.2%).
+
+| sectors 27-39, SNR ≥ 8 | PHT single | PHT periodic | upside down | observed controls |
+|---|---|---|---|---|
+| no veto | 10/13 | 10/17 | 30/520 | 32/520 |
+| `bkgreg` only | 10/13 | 10/17 | 29/520 | 25/520 |
+| **`all-reg` (pre-registered)** | **9/13 (69%, 42-87)** | 10/17 | **17/520 (3.3%, 2.1-5.2)** | 19/520 |
+
+**It passed, on a small sample.** Only 13 PHT single events fall in sectors
+27-39 2-minute data with data at the event, so the recall interval is
+42-87%. Pooled over the three years, `all-reg` at SNR 8 finds 56/92 PHT single
+events (61%), with 50/1559 (3.2%) upside-down false alarms per light curve.
+Completeness at SNR 8 (sectors 27-39 injections): 10% at 300-1,000 ppm, 46% at
+1,000-3,000 and 79% at 3,000-10,000. The shallow PHT events remain out of reach.
