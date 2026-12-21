@@ -2154,3 +2154,93 @@ redder bands may saturate.
   catalogue releases are reserved for about two years to researchers at US and
   Chilean institutions and partner programmes; the first full release is not
   out yet. Revisit when it is announced, or when a release becomes public.
+
+## Single transits against Planet Hunters TESS: pilot (2026-12-21)
+
+Planet Hunters TESS (PHT, on Zooniverse) has volunteers inspect every 2-minute
+light curve by eye. Its team files the candidates that survive vetting as
+community TOIs (CTOIs). Two thirds of PHT's CTOIs have no period, so the
+periodic search cannot find them by construction. `singles.py` is a search
+for ONE event: a sliding box (1-24 h) against a local baseline, on two spline
+flattenings (knots ≥ 1.5× the box). It is scored against PHT and nothing else.
+
+- **Reference:** 191 PHT CTOIs with an epoch (`ctois-2026-12-21.csv`;
+  rule: user `eisner` or notes naming PHT), 132 of them single or duo.
+  The raw volunteer classifications are not public, so this measures
+  agreement with the team's vetted output.
+- **Visibility is decided from the light curve.** A reference event counts
+  only if the 2-minute light curve has data on both sides of it.
+  - Sectors 1-13: 27 single and 7 periodic CTOIs.
+  - Sectors 14-26: 52 single and 12 periodic CTOIs.
+- **Controls:** the no-TCE stars of the periodic search's own samples
+  (`s{N}-pilot-pwC`, 520 and 519 light curves). False alarms are measured
+  upside down, as before. Completeness: 20 injected single transits per
+  control light curve (10,400 per year; 300-10,000 ppm, 2-16 h).
+- **Cost:** about 1 s per light curve, plus about 1 s per 5 injections. A year
+  of the pilot took 2-3 min on one machine.
+
+**Development, sectors 1-13** (runs `pht-s1-13`). The flags were chosen
+here:
+
+| | PHT single | PHT periodic | upside down (control) |
+|---|---|---|---|
+| no veto, SNR ≥ 7 | 25/27 | 7/7 | 45/520 (8.7%) |
+| all vetoes, SNR ≥ 8 | 19/27 | 4/7 | 10/520 (1.9%) |
+
+Two flags were changed after looking:
+
+- The momentum-dump flag first used "any hard-flagged cadence within one
+  duration". In sectors 1-13 a dump comes every 2.5-3.1 d, so that was true
+  of 18 of the 27 events. The flag now means a dump inside the box.
+- The background statistic was first in the background's own noise, which is
+  large for any background feature at all. It is now the background's change
+  divided by the dip depth.
+
+A third class, inverted flares, appears only upside down: 1-2 h, 10,000-400,000
+ppm. The asymmetry flag catches those.
+
+**Hold-out, sectors 14-26** (runs `pht-s14-26`), pre-registered before the
+search (`singles.py` sha256 `15d8b1b2…`):
+
+- Config A, no veto at SNR 7, needed PHT single recall ≥ 85%.
+- Config B, all vetoes at SNR 8, needed recall ≥ 65% and upside-down ≤ 3%.
+
+**Both failed:**
+
+| | PHT single | PHT periodic | upside down |
+|---|---|---|---|
+| A: no veto, SNR ≥ 7 | **34/52 (65%)** | 8/12 | 56/519 (10.8%) |
+| B: all vetoes, SNR ≥ 8 | **20/52 (38%)** | 4/12 | 14/519 (2.7%) |
+
+What the misses are, checked one by one:
+
+- **The background veto is wrong.** In year 2 it rejects real events: TOI
+  2320.01 at SNR 31.7, 2318.01 at 28.8, 2319.02 at 24.3, 2264.01 and 2298.01.
+  For a faint star, any background wiggle is larger than the transit depth.
+  The ratio says nothing about whether the background CAUSED the dip, and a
+  test of that would have to show the flux following the background.
+  - Without it, at SNR 8: 28/52 single.
+  - The edge, dump and asymmetry flags each cost 0-1 events in both years.
+- **Most other misses are found, but faint.** Of the 24 events below SNR 8
+  (no veto), 19 have an event at PHT's time, at SNR 5.2-7.6. Missed events
+  have a median PHT depth of 1,085 ppm, against 2,750 for those found. The
+  other 5 have no event there:
+  - the best box at PHT's time reaches SNR 2.0-4.9 in three of them;
+  - in one, no box fits the data around it;
+  - in one, the box at SNR 5.15 lies just outside the matching window.
+- **The upside-down rate at SNR 7 is about 10% per light curve**, the same as
+  in the observed controls (53/519). So most of what PHT's volunteers find
+  below SNR 7 cannot be separated from noise by this statistic. Volunteers see
+  more than a box statistic: the shape, the rest of the light curve, the
+  neighbours.
+- **Completeness (injections, year 2, SNR ≥ 7):** 15% at 300-1,000 ppm, 59% at
+  1,000-3,000, 85% at 3,000-10,000.
+
+**Result.** A box search finds PHT's deep single events. PHT's shallow ones
+(around 1,000 ppm, SNR 5-7) are found at their own time but do not stand out
+from a sector's false alarms, so PHT's eyes add real reach there. No veto
+setting is adopted. Untested next steps:
+
+- a background test by regression (does the flux follow the background?);
+- a shape test against a transit model instead of a box;
+- requiring the dip in the SAP flux as well as the PDCSAP flux.
