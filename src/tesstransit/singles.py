@@ -426,19 +426,137 @@ def _flats(
     return out
 
 
+def _p2p(y: np.ndarray) -> float:
+    d = np.diff(y)
+    return 1.4826 * float(np.median(np.abs(d - np.median(d)))) / np.sqrt(2)
+
+
+#: Shapes tried by model_compare, and how many fitted parameters each costs
+#: (nonlinear ones included), on top of the shared quadratic baseline.
+MODEL_K = {"transit": 4, "step": 2, "ramp": 3, "wiggle": 3}
+
+
+def model_compare(
+    t: np.ndarray, f: np.ndarray, t0: float, dur: float, beta: float = 1.0
+) -> dict[str, Any]:
+    """Is a dip better explained by a transit than by a systematic? (BIC).
+
+    On the UNFLATTENED flux within ±max(1 d, 3 durations), every model shares a
+    quadratic baseline and adds one shape:
+
+    - ``transit``: a trapezoid, depth > 0, centre within half a duration of the
+      candidate, duration 0.5-2x, ingress 5-50% of it (50% = V-shaped);
+    - ``step``: a jump that stays (a pointing shift, a gap edge);
+    - ``ramp``: a jump that relaxes exponentially, tau 0.01-3 d (thermal
+      settling after a dump, and a flare seen upside down);
+    - ``wiggle``: one sinusoid, period 2-12 durations (stellar variability).
+
+    Each shape is linear in its amplitude, so for a fixed nonlinear setting the
+    fit is a projection; the grid is searched exhaustively. Chi-square uses the
+    white (point-to-point) noise and is divided by ``beta``², the red-noise
+    factor at this duration, so correlated noise cannot buy significance.
+    Returns ``dbic`` = BIC(best alternative) − BIC(transit) (positive favours the
+    transit), the name of that alternative, and ``dbic_null`` against the
+    baseline alone.
+    """
+    w = max(1.0, 3 * dur)
+    sel = np.abs(t - t0) < w
+    if sel.sum() < 60:
+        return {"dbic": None, "alt": None, "dbic_null": None}
+    x, y = t[sel] - t0, f[sel] - 1.0
+    n = len(y)
+    s2 = _p2p(y) ** 2 * max(beta, 1.0) ** 2
+    if s2 <= 0:
+        return {"dbic": None, "alt": None, "dbic_null": None}
+    xs = x / w
+    q, _ = np.linalg.qr(np.column_stack([np.ones(n), xs, xs * xs]))
+    r0 = y - q @ (q.T @ y)
+    chi0 = float(r0 @ r0)
+
+    def best_single(cols: np.ndarray, sign: int = 0) -> float:
+        """Smallest chi2 over shape columns (n, m); sign=+1 keeps dips only."""
+        perp = cols - q @ (q.T @ cols)
+        den = np.einsum("ij,ij->j", perp, perp)
+        num = perp.T @ r0
+        ok = den > 1e-12
+        if sign:
+            # a transit column is negative-going; its amplitude must be positive
+            ok &= num * sign > 0
+        if not ok.any():
+            return chi0
+        return float(chi0 - np.max(num[ok] ** 2 / den[ok]))
+
+    # transit: -trapezoid shape, so a positive amplitude is a dip
+    shapes = []
+    for dc in np.arange(-0.5, 0.501, 1 / 12):
+        for fd in (0.5, 0.7, 1.0, 1.4, 2.0):
+            for ing in (0.05, 0.15, 0.3, 0.5):
+                dd = dur * fd
+                tc = dc * dur
+                a = np.abs(x - tc)
+                ramp = ing * dd
+                s = np.where(
+                    a <= dd / 2 - ramp, 1.0, np.clip((dd / 2 - a) / ramp, 0.0, 1.0)
+                )
+                shapes.append(-s)
+    chi_tr = best_single(np.array(shapes).T, sign=1)
+    # step and ramp
+    ts_grid = np.linspace(-1.5 * dur, 1.5 * dur, 37)
+    steps = np.array([(x >= ts).astype(float) for ts in ts_grid]).T
+    chi_step = best_single(steps)
+    ramps = []
+    for ts in ts_grid:
+        for tau in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 3.0):
+            dt = x - ts
+            ramps.append(np.where(dt >= 0, np.exp(-np.clip(dt, 0, None) / tau), 0.0))
+    chi_ramp = best_single(np.array(ramps).T)
+    # wiggle: two columns per period, done as a 2-d projection each
+    chi_wig = chi0
+    for per in dur * np.array([2.0, 3.0, 4.0, 6.0, 8.0, 12.0]):
+        c = np.column_stack([np.sin(2 * np.pi * x / per), np.cos(2 * np.pi * x / per)])
+        perp = c - q @ (q.T @ c)
+        coef, *_ = np.linalg.lstsq(perp, r0, rcond=None)
+        res = r0 - perp @ coef
+        chi_wig = min(chi_wig, float(res @ res))
+    ln_n = np.log(n)
+    bic = {
+        "transit": chi_tr / s2 + MODEL_K["transit"] * ln_n,
+        "step": chi_step / s2 + MODEL_K["step"] * ln_n,
+        "ramp": chi_ramp / s2 + MODEL_K["ramp"] * ln_n,
+        "wiggle": chi_wig / s2 + MODEL_K["wiggle"] * ln_n,
+    }
+    alt = min(("step", "ramp", "wiggle"), key=lambda k: bic[k])
+    return {
+        "dbic": round(float(bic[alt] - bic["transit"]), 2),
+        "alt": alt,
+        "dbic_null": round(float(chi0 / s2 - bic["transit"]), 2),
+    }
+
+
+MC_MIN_SNR = 6.0  # model comparison is run on events at or above this
+
+#: The adopted list (docs/experiments.md, hold-out on sectors 40-55): veto
+#: "lean0" at SNR >= 6 -- PHT single events 18/22, upside down 4.4%.
+DEFAULT_VETO = "lean0"
+DEFAULT_SNR = 6.0
+
+
 def detect(
     t: np.ndarray,
     f: np.ndarray,
     bkg: np.ndarray | None = None,
     hard_t: np.ndarray | None = None,
     floor: float = FLOOR_SNR,
+    mc_at: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Every single dip above ``floor``, strongest first, with its flags."""
     # snr, t0, dur, depth, fill, index of the flattening it came from
     cands: list[tuple[float, float, float, float, float, int]] = []
     sigmas: dict[str, float] = {}
+    betas: dict[float, float] = {}
     knots: dict[str, float] = {}
     flats = _flats(t, f)
+    p2p_all = _p2p(flats[0][1])
     for li, (durs_h, flat, kd) in enumerate(flats):
         knots[f"{durs_h[0]:g}-{durs_h[-1]:g}h"] = kd
         for dh in durs_h:
@@ -447,6 +565,7 @@ def detect(
             if sd is None:
                 continue
             sigmas[f"{dh:g}"] = sd
+            betas[d] = sd / (p2p_all / np.sqrt(d / CAD_D)) if p2p_all > 0 else 1.0
             c, dep, snr, fill = box_scan(t, flat, d, sd)
             if len(snr) < 3:
                 continue
@@ -488,6 +607,11 @@ def detect(
                 "bkg_ratio": round(bd / dep, 3) if dep > 0 else 0.0,
                 "depth_kept": round(kept, 3),
                 "bkg_t": round(bt, 2),
+                **(
+                    model_compare(t, f, t0, d, betas.get(d, 1.0))
+                    if snr >= MC_MIN_SNR and (mc_at is None or abs(t0 - mc_at) < 0.5)
+                    else {"dbic": None, "alt": None, "dbic_null": None}
+                ),
                 "asym": round(asymmetry(t, flats[li][1], t0, d, dep), 3),
             }
         )
@@ -523,7 +647,13 @@ def trapezoid(t: np.ndarray, t0: float, dur: float, depth: float) -> np.ndarray:
 
 
 def inject_and_recover(
-    t: np.ndarray, f: np.ndarray, rng: np.random.Generator, trials: int, floor: float
+    t: np.ndarray,
+    f: np.ndarray,
+    rng: np.random.Generator,
+    trials: int,
+    floor: float,
+    bkg: np.ndarray | None = None,
+    hard_t: np.ndarray | None = None,
 ) -> list[dict[str, Any]]:
     """One injected single transit per trial into the real flux; what came back.
 
@@ -545,7 +675,9 @@ def inject_and_recover(
                 break
         if t0 is None:
             continue
-        found, _ = detect(t, f * (1 - trapezoid(t, t0, dur, depth)), floor=floor)
+        found, _ = detect(
+            t, f * (1 - trapezoid(t, t0, dur, depth)), bkg, hard_t, floor, mc_at=t0
+        )
         hit = [e for e in found if abs(e["t0"] - t0) < max(dur / 2, 0.1)]
         out.append(
             {
@@ -553,6 +685,7 @@ def inject_and_recover(
                 "dur_h": round(dur * 24, 2),
                 "depth_ppm": round(depth * 1e6, 1),
                 "snr": max(e["snr"] for e in hit) if hit else None,
+                "event": max(hit, key=lambda e: e["snr"]) if hit else None,
             }
         )
     return out
@@ -615,7 +748,9 @@ def _search_one(job: tuple[str, bool, int, float, list[float]]) -> dict[str, Any
         res["forced"] = [{"t": x, **forced(t, flats, x)} for x in inside]
     if trials:
         rng = np.random.default_rng(lc["tic"] * 1000 + lc["sector"])
-        res["inj"] = inject_and_recover(t, f, rng, trials, floor)
+        res["inj"] = inject_and_recover(
+            t, f, rng, trials, floor, lc["bkg"], lc["hard_t"]
+        )
     res["seconds"] = round(time.time() - t_start, 2)
     return res
 
@@ -679,6 +814,15 @@ def wilson(k: int, n: int, z: float = 1.96) -> list[float]:
     return [round(100 * (c - h), 1), round(100 * (c + h), 1)]
 
 
+def _transit_wins(e: dict[str, Any], margin: float) -> bool:
+    """The transit beats every systematic model by more than ``margin`` in BIC.
+
+    Events below MC_MIN_SNR carry no comparison and pass (they fail the SNR
+    threshold anyway).
+    """
+    return e.get("dbic") is None or e["dbic"] > margin
+
+
 def _bkg_driven(e: dict[str, Any]) -> bool:
     """The flux follows the background (|t| > 3) and less than half the dip survives it."""
     return abs(e.get("bkg_t", 0.0)) > 3.0 and e.get("depth_kept", 1.0) < 0.5
@@ -690,7 +834,10 @@ def _bkg_driven(e: dict[str, Any]) -> bool:
 #: apart). ``dump``: a momentum dump inside the box. ``bkg``: the background
 #: changed by more than half the dip's depth. ``asym``: the first half of the
 #: box is deeper than the second by more than half the depth (a flare, upside
-#: down). ``bkgreg``: see background_regression. ``all-reg``: all, with the
+#: down). ``mcN``: the transit beats every systematic model (model_compare) by
+#: more than N in BIC. ``leanN``: edge + background regression + mcN, without
+#: the dump and asymmetry flags, whose cases the step and ramp models cover.
+#: ``bkgreg``: see background_regression. ``all-reg``: all, with the
 #: regression in place of the ratio.
 VETOES: dict[str, Any] = {
     "none": lambda e: True,
@@ -712,6 +859,16 @@ VETOES: dict[str, Any] = {
         and abs(e["bkg_ratio"]) <= 0.5
         and e["asym"] >= -0.5
     ),
+    "mc0": lambda e: _transit_wins(e, 0.0),
+    "lean0": lambda e: (
+        e["edge_d"] >= 0.25 and not _bkg_driven(e) and _transit_wins(e, 0.0)
+    ),
+    "lean10": lambda e: (
+        e["edge_d"] >= 0.25 and not _bkg_driven(e) and _transit_wins(e, 10.0)
+    ),
+    "mc10": lambda e: _transit_wins(e, 10.0),
+    "all-reg+mc0": lambda e: VETOES["all-reg"](e) and _transit_wins(e, 0.0),
+    "all-reg+mc10": lambda e: VETOES["all-reg"](e) and _transit_wins(e, 10.0),
 }
 
 
@@ -804,14 +961,21 @@ def match(
         for T in thresholds
     ]
     inj = [x for k in control if k in obs for x in obs[k].get("inj", [])]
-    comp = {}
-    for T in thresholds:
-        rows = []
-        for lo, hi in ((300, 1000), (1000, 3000), (3000, 10000)):
-            sel = [x for x in inj if lo <= x["depth_ppm"] < hi]
-            k_ = sum(1 for x in sel if x["snr"] is not None and x["snr"] >= T)
-            rows.append({"depth_ppm": f"{lo}-{hi}", "n": len(sel), "recovered": k_})
-        comp[str(T)] = rows
+    comp: dict[str, Any] = {}
+    for veto, ok_ in VETOES.items():
+        for T in thresholds:
+            rows = []
+            for lo, hi in ((300, 1000), (1000, 3000), (3000, 10000)):
+                sel = [x for x in inj if lo <= x["depth_ppm"] < hi]
+                k_ = sum(
+                    1
+                    for x in sel
+                    if x["snr"] is not None
+                    and x["snr"] >= T
+                    and (x.get("event") is None or ok_(x["event"]))
+                )
+                rows.append({"depth_ppm": f"{lo}-{hi}", "n": len(sel), "recovered": k_})
+            comp[f"{veto}@{T:g}"] = rows
     body = {
         "plan": os.path.basename(plan_json),
         "reference_with_data": {

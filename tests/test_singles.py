@@ -63,6 +63,20 @@ def test_background_regression_separates_a_scattered_light_dip():
     assert kept > 0.8
 
 
+def test_model_compare_prefers_transit_for_a_transit_and_step_for_a_step():
+    t, f = _lc(6, noise=400e-6)
+    d = 6 / 24
+    tr = f * (1 - singles.trapezoid(t, 1344.0, d, 3000e-6))
+    m = singles.model_compare(t, tr, 1344.0, d)
+    assert m["dbic"] > 10 and m["dbic_null"] > 10
+    step = f - 3000e-6 * (t >= 1343.95)
+    m = singles.model_compare(t, step, 1344.0, d)
+    assert m["dbic"] < 0 and m["alt"] in ("step", "ramp")
+    flare = f + 20000e-6 * np.where(t >= 1344.0, np.exp(-(t - 1344.0) / 0.05), 0)
+    m = singles.model_compare(t, 2 - flare, 1344.03, 2 / 24)
+    assert m["dbic"] < 0 and m["alt"] == "ramp"
+
+
 def test_reference_times_and_visibility():
     ref = {"epoch_btjd": 1300.0, "period_days": 10.0}
     assert singles.reference_times(ref, 1325, 1352) == [1330.0, 1340.0, 1350.0]

@@ -2275,3 +2275,71 @@ The development pool gave 47/79 and 33/1039 (3.2%).
 events (61%), with 50/1559 (3.2%) upside-down false alarms per light curve.
 Completeness at SNR 8 (sectors 27-39 injections): 10% at 300-1,000 ppm, 46% at
 1,000-3,000 and 79% at 3,000-10,000. The shallow PHT events remain out of reach.
+
+### Model comparison, and a third hold-out (sectors 40-55)
+
+`model_compare` asks whether a dip is better explained by a transit than by a
+systematic, in the manner of Foreman-Mackey et al. (2016), who searched Kepler
+for single transits this way. It fits the UNFLATTENED flux within ±max(1 d,
+3 durations). Every model shares a quadratic baseline and adds one shape:
+
+- a **transit** (trapezoid; centre, duration 0.5-2× and ingress 5-50% on a
+  grid, depth > 0);
+- a **step** that stays;
+- a **ramp**: a jump relaxing exponentially, τ 0.01-3 d. It covers both
+  thermal settling and a flare seen upside down;
+- a **wiggle**: one sinusoid of 2-12 durations.
+
+Each shape is linear in its amplitude, so every grid point is one projection.
+The noise is the point-to-point scatter times the red-noise factor at that
+duration, so correlated noise cannot buy significance.
+`dbic` = BIC(best alternative) − BIC(transit). It is computed for events at
+SNR ≥ 6, which adds about 2 s per light curve with 20 injections.
+
+Development (sectors 1-39, pooled, SNR ≥ 6):
+
+| veto | PHT single | upside down | injections 0.3-1 / 1-3 / 3-10 kppm |
+|---|---|---|---|
+| none | 78/92 (85%) | 211/1559 (13.5%) | 21 / 63 / 86% |
+| previous best: `all-reg` at SNR 8 | 56/92 (61%) | 50/1559 (3.2%) | 9 / 44 / 72% |
+| `lean0` (edge + background regression + transit wins) | 71/92 (77%) | 54/1559 (3.5%) | 17 / 58 / 83% |
+| `all-reg+mc0` (also dump and asymmetry) | 66/92 (72%) | 32/1559 (2.1%) | 14 / 50 / 73% |
+
+**Why `lean0` drops the dump and asymmetry flags.** The injections show what
+the PHT sample cannot. A dump inside the box costs 7 points of deep-transit
+completeness, because with a dump every ~3 d, one long transit in five
+overlaps one. The asymmetry flag costs 5 points. The PHT recall hides this,
+plausibly because the PHT team itself rarely files an event on a dump. The
+ramp and step models already cover what a dump or a flare does to the flux.
+
+Of the upside-down false alarms at SNR ≥ 7 with no veto, the best
+alternative was:
+
+- a step for 68;
+- a ramp for 50;
+- a wiggle for 42;
+- the transit, by 0-10 in BIC, for 16;
+- the transit, by more than 10, for 37. These survive every veto.
+
+Pre-registered before the search (`runs/pht-prereg-s40-55.md`), both at
+SNR ≥ 6:
+
+- D = `lean0`, needing recall ≥ 65% and an upside-down rate ≤ 5.0%;
+- E = `all-reg+mc0`, needing recall ≥ 60% and ≤ 3.5%.
+
+| sectors 40-55, SNR ≥ 6 | PHT single | PHT periodic | upside down | injections |
+|---|---|---|---|---|
+| none | 20/22 | 24/31 | 109/640 (17.0%) | 17 / 52 / 74% |
+| **D: `lean0`** | **18/22 (82%, 61-93)** | 22/31 | **28/640 (4.4%, 3-6)** | 13 / 47 / 71% |
+| **E: `all-reg+mc0`** | **16/22 (73%, 52-87)** | 21/31 | **21/640 (3.3%, 2-5)** | 12 / 43 / 64% |
+
+**Both passed.** Pooled over sectors 1-55:
+
+- D: 89/114 PHT single events (78%, 70-85), 82/2199 (3.7%) upside down;
+- E: 82/114 (72%), 53/2199 (2.4%).
+
+These sectors are noisier: without a veto the upside-down rate is 17% against
+13.5%, and the model comparison removed three quarters of those. **Default
+adopted: D (`lean0`, SNR ≥ 6)**, because it keeps deep-transit completeness
+(83% in development, 71% here). E is the stricter list when false alarms
+cost more than misses.
