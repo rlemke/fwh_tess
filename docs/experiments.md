@@ -2639,3 +2639,52 @@ layout follows a volunteer's Planet Hunters Talk post: an event table with
 mid-times in BTJD and depth errors, the catalogue's TCEs, the allowed periods,
 and the upside-down chance rate. It has no difference images; those need target
 pixel files.
+
+
+## The binary fitted, the TOI list refreshed, and pixels (2026-12-22)
+
+**TIC 293649602 fitted as an eclipsing binary** (`binary.py`: a trapezoid on a
+quadratic baseline per eclipse, then one period with separate primary and
+secondary zero points). P = 51.97851 ± 0.00006 d. The three primaries
+(9,100-9,400 ppm, 4.2 h) fit the ephemeris to within 1 minute. The four
+secondaries are the CTOI's events: 1,630-1,990 ppm, 5.0 h, at phase
+0.8332 ± 0.0001. That phase gives e cos w = 0.551, so e >= 0.55. The duration
+ratio, the weaker input, gives e sin w ≈ 0.08 and e ≈ 0.56. The secondaries
+scatter by up to 14 minutes about the ephemeris (chi2/dof 5.6) with no
+monotonic trend, so apsidal motion is not shown. The difference images put
+both kinds of eclipse on the target, within 1-5 arcsec; the nearest TIC star
+within 5 magnitudes is 70 arcsec away. A 1,800 ppm secondary eclipse needs a
+self-luminous companion, so CTOI 293649602.01 is the secondary eclipse of a
+stellar binary, not a planet.
+
+**TOI list refreshed** (ExoFOP, 2026-12-22: 8,183 TOIs, against 7,913 in the
+March copy; alerts to 2026-12-04, sectors to 107). None of the 270 new TOIs is
+on any of the 64 stars, so the 18 singles with no periodic TOI are unchanged.
+One existing TOI changed in a way that matters here. TOI-5724.01, on the star
+of CTOI 162631539.01, went from 697.40 d to 69.740 d, and 69.742 d was the
+ONLY period the coverage check had left for that CTOI. With the new list, 84
+of 134 second events lie on a TOI's ephemeris (85 before): TOI-5724.01 gains
+one, and an update to TOI-1861.01 takes two of CTOI 323295479.01's off.
+
+**Difference images** (`pixels.py`, SPOC target pixel files from MAST's public
+bucket, 50 files, 2.3 GB; neighbours from a TIC cone search). Per event:
+mean of the frames 0.75-2.25 durations from mid-event minus the middle 80% of
+the event, per pixel, with its significance. The centroid is taken around the
+most SIGNIFICANT pixel. The first version took the largest flux difference,
+and the brightest star in the stamp won: on CTOI 5966772.01 a T = 8.0
+neighbour five pixels away, while the significance map peaked on the target.
+
+For the events like each CTOI's, at a peak pixel SNR of 5 or more:
+
+| Where the missing light is | CTOIs |
+|---|---|
+| on the target in every such event | 293649602.01, 207501148.01, 267608606.01, 5364106.01/.02, 5966772.01, 456909420.01 |
+| about 1 pixel off, toward stars 11-13" from the target (cannot be separated) | 278990954.01, 427344083.01 |
+| 2.4 pixels off in both events, at TIC 224307603 (T = 13.3) | 224307602.01 |
+| mixed: strongest event 3 pixels off (TIC 355881671), the others on target | 355881602.01 |
+| mixed or one event only | 229608594.01, 103633672.01, 219466784.01, 128703021.01 |
+| no event bright enough to locate | 369779127.01, 388134787.01, 466930780.01 |
+
+These centroids have no error estimate: they are a screen that points at
+which stars to look at, not a measurement. The pages now carry the image grid
+(`pixels.png`), the table, and the closest TIC neighbour.

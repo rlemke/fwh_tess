@@ -276,6 +276,203 @@ def plot_events(
     plt.close(fig)
 
 
+def pixel_checks(
+    tic: int, events: list[dict[str, Any]], tp_dir: str, od: Path
+) -> list[dict[str, Any]]:
+    """Difference image per event; the TIC star nearest where light went missing."""
+    from . import pixels as px
+
+    nb_file = od / "neighbours.json"
+    rows: list[dict[str, Any]] = []
+    tps: dict[int, dict[str, Any]] = {}
+    for e in events:
+        p = px.tp_path(tp_dir, tic, e["sector"])
+        if p is None:
+            continue
+        if e["sector"] not in tps:
+            tps[e["sector"]] = px.load_tp(p)
+        tp = tps[e["sector"]]
+        d = px.difference(tp, e["t0"], e["dur_h"] / 24)
+        if d is not None:
+            rows.append({"event": e, "tp": tp, "d": d})
+    if not rows:
+        return []
+    tp0 = rows[0]["tp"]
+    if nb_file.exists():
+        nb = json.loads(nb_file.read_text())
+    else:
+        nb = px.tic_neighbours(tp0["ra"], tp0["dec"], 2.5)
+        nb_file.write_text(json.dumps(nb))
+    tmag = next((x["tmag"] for x in nb if x["tic"] == tic), None)
+    for r in rows:
+        w = r["tp"]["wcs"]
+        stars = []
+        for s in nb:
+            if tmag is not None and s["tmag"] > tmag + 5:
+                continue
+            x, y = w.world_to_pixel_values(s["ra"], s["dec"])
+            stars.append({**s, "x": float(x), "y": float(y)})
+        cx, cy = r["d"]["diff_centroid"]
+        near = min(stars, key=lambda s: np.hypot(s["x"] - cx, s["y"] - cy))
+        r["stars"] = stars
+        r["nearest"] = {
+            "tic": near["tic"],
+            "tmag": near["tmag"],
+            "is_target": near["tic"] == tic,
+            "dist_arcsec": round(
+                float(np.hypot(near["x"] - cx, near["y"] - cy)) * 21, 1
+            ),
+        }
+    return rows
+
+
+def plot_pixels(rows: list[dict[str, Any]], tic: int, path: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    n = len(rows)
+    fig, axs = plt.subplots(n, 3, figsize=(8.4, 2.6 * n + 0.4), squeeze=False)
+    for i, r in enumerate(rows):
+        e, d, tp = r["event"], r["d"], r["tp"]
+        ims = (
+            (np.log10(np.clip(d["out"], 1, None)), "Greys", "out of event (log flux)"),
+            (d["diff"], "RdBu_r", "difference: out minus in"),
+            (d["snr"], "RdBu_r", "difference / its error"),
+        )
+        for j, (im, cmap, title) in enumerate(ims):
+            ax = axs[i, j]
+            if cmap == "RdBu_r":
+                v = float(np.nanmax(np.abs(im))) or 1.0
+                ax.imshow(im, origin="lower", cmap=cmap, vmin=-v, vmax=v)
+            else:
+                ax.imshow(im, origin="lower", cmap=cmap)
+            ap = tp["aperture"]
+            for yy, xx in zip(*np.nonzero(ap), strict=True):
+                ax.add_patch(
+                    plt.Rectangle(
+                        (xx - 0.5, yy - 0.5), 1, 1, fill=False, ec="#f2a600", lw=0.8
+                    )
+                )
+            for s in r["stars"]:
+                if s["tic"] == tic:
+                    continue
+                ax.plot(s["x"], s["y"], "o", ms=4, mfc="none", mec="#666666", mew=0.8)
+            tx, ty = tp["target_xy"]
+            ax.plot(tx, ty, "+", ms=10, color="#191919", mew=1.6)
+            cx, cy = d["diff_centroid"]
+            ax.plot(cx, cy, "x", ms=8, color="#257de0", mew=1.6)
+            ax.set_xlim(-0.5, ap.shape[1] - 0.5)
+            ax.set_ylim(-0.5, ap.shape[0] - 0.5)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            if i == 0:
+                ax.set_title(title, fontsize=8, color="#191919")
+        axs[i, 0].set_ylabel(
+            f"S{e['sector']} {e['t0']:.2f}\n{e['depth_ppm']:.0f} ppm",
+            fontsize=8,
+            color="#191919",
+        )
+    fig.text(
+        0.5,
+        0.005,
+        "+ target   x centre of the missing light   o TIC stars within "
+        "5 mag   yellow: SPOC aperture",
+        ha="center",
+        fontsize=8,
+        color="#666666",
+    )
+    fig.tight_layout(rect=(0, 0.02, 1, 1))
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def pixel_section(rows: list[dict[str, Any]], tic: int, od: Path) -> list[str]:
+    if not rows:
+        return ["", "## Pixels", "", "No target pixel files for these sectors.", ""]
+    plot_pixels(rows, tic, od / "pixels.png")
+    L = [
+        "",
+        "## Pixels: where the light went missing",
+        "",
+        (
+            "Difference image = mean of the frames 0.75-2.25 durations from mid-event "
+            "minus the mean of the middle 80% of the event. Its centroid (3x3 pixels "
+            "around the most significant pixel) is matched to the nearest TIC star within 5 magnitudes "
+            "of the target. A TESS pixel is 21 arcsec, so a star closer than about a "
+            "pixel cannot be told from the target this way."
+        ),
+        "",
+        "| Sector | Mid-time | Depth in aperture (ppm) | Peak pixel SNR | Offset from target | Nearest TIC star | Peak on target pixel |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        e, d, nr = r["event"], r["d"], r["nearest"]
+        who = (
+            "the target" if nr["is_target"] else f"TIC {nr['tic']} (T={nr['tmag']:.1f})"
+        )
+        L.append(
+            f"| {e['sector']} | {e['t0']:.2f} | {d['depth_aperture_ppm']:.0f} | "
+            f'{d["peak_snr"]:.1f} | {d["offset_arcsec"]:.0f}" | {who}, '
+            f'{nr["dist_arcsec"]:.0f}" away | {"yes" if d["peak_on_target_pixel"] else "no"} |'
+        )
+    nb = [s for s in rows[0]["stars"] if s["tic"] != tic]
+    if nb:
+        tp = rows[0]["tp"]
+        dec0 = np.radians(tp["dec"])
+        dist = [
+            3600 * np.hypot((s["ra"] - tp["ra"]) * np.cos(dec0), s["dec"] - tp["dec"])
+            for s in nb
+        ]
+        k = int(np.argmin(dist))
+        L += [
+            "",
+            (
+                f"Closest other TIC star within 5 magnitudes: TIC {nb[k]['tic']} "
+                f'(T = {nb[k]["tmag"]:.1f}), {dist[k]:.0f}" from the target. Rows with a peak '
+                f"pixel SNR below 5 do not locate anything."
+            ),
+        ]
+    L += ["", "![pixels](pixels.png)", ""]
+    return L
+
+
+def binary_section(b: dict[str, Any]) -> list[str]:
+    eph, orb = b["ephemeris"], b["orbit"]
+    L = [
+        "",
+        "## Fitted as an eclipsing binary",
+        "",
+        (
+            f"P = {eph['P']:.5f} ± {eph['P_err']:.5f} d. Primary (deeper) eclipse at "
+            f"BTJD {eph['T_pri']:.4f} ± {eph['T_pri_err']:.4f}; secondary at phase "
+            f"{eph['dphi']:.4f} ± {eph['dphi_err']:.4f}. Durations "
+            f"{b['t14_pri_h']:.2f} h and {b['t14_sec_h']:.2f} h."
+        ),
+        "",
+        (
+            f"e cos w = {orb['ecosw']:.3f} (from the phase), e sin w = {orb['esinw']:.2f} "
+            f"(from the duration ratio, the weaker input), so e = {orb['e']:.2f}; "
+            f"e >= {abs(orb['ecosw']):.2f} whatever the durations say."
+        ),
+        "",
+        "| Kind | Sector | Mid-time (BTJD) | ± (min) | Depth (ppm) | Duration (h) | O-C (min) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    evs = [("primary", x) for x in b["primary"]] + [
+        ("secondary", x) for x in b["secondary"]
+    ]
+    for (k, x), oc in zip(evs, eph["oc_min"], strict=True):
+        L.append(
+            f"| {k} | {x['sector']} | {x['t0']:.4f} | {x['t0_err'] * 1440:.1f} | "
+            f"{x['depth_ppm']:.0f} ± {x['depth_err_ppm']:.0f} | "
+            f"{x['t14_h']:.2f} ± {x['t14_err_h']:.2f} | {oc:+.1f} |"
+        )
+    L += ["", f"chi2 per degree of freedom of the ephemeris: {eph['chi2_dof']}.", ""]
+    return L
+
+
 def write_page(
     ctoi: str,
     duos_json: str,
@@ -285,6 +482,8 @@ def write_page(
     tce_dir: str,
     out: str,
     cnn: float = 0.5,
+    tp_dir: str | None = None,
+    binary_json: str | None = None,
 ) -> Path:
     d = json.loads(Path(duos_json).read_text())
     cand = next(c for c in d["second_events"] if c["ctoi"] == ctoi)
@@ -406,6 +605,10 @@ def write_page(
                 "the dips are not one body's transits."
             ),
         ]
+    if binary_json and Path(binary_json).exists():
+        L += binary_section(json.loads(Path(binary_json).read_text()))
+    if tp_dir:
+        L += pixel_section(pixel_checks(tic, ev, tp_dir, od), tic, od)
     ch = d["chance_pairs_upside_down"]
     L += [
         "",
@@ -428,8 +631,23 @@ def main(argv: list[str] | None = None) -> int:
     for k in ("ctoi", "duos", "coverage", "runs", "lc", "tce-dir", "out"):
         ap.add_argument(f"--{k}", required=True)
     ap.add_argument("--cnn", type=float, default=0.5)
+    ap.add_argument("--tp-dir", help="target pixel files: adds difference images")
+    ap.add_argument("--binary", help="binary.py output for this star")
     a = ap.parse_args(argv)
-    print(write_page(a.ctoi, a.duos, a.coverage, a.runs, a.lc, a.tce_dir, a.out, a.cnn))
+    print(
+        write_page(
+            a.ctoi,
+            a.duos,
+            a.coverage,
+            a.runs,
+            a.lc,
+            a.tce_dir,
+            a.out,
+            a.cnn,
+            a.tp_dir,
+            a.binary,
+        )
+    )
     return 0
 
 

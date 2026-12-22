@@ -43,15 +43,20 @@ def read_tois(path: str) -> dict[int, list[dict[str, Any]]]:
     with open(path) as fh:
         rows = [ln for ln in fh if not ln.startswith("#")]
     for r in csv.DictReader(rows):
+        # two layouts: the TOI release table and ExoFOP's download_toi.php
+        def col(*names: str, r: dict[str, str] = r) -> str:
+            return next((r[n] for n in names if n in r), "") or ""
+
         try:
-            P = float(r["Orbital Period (days) Value"] or 0)
-            T = float(r["Orbital Epoch Value"] or 0)
-            D = float(r["Transit Duration (hours) Value"] or 0)
+            P = float(col("Orbital Period (days) Value", "Period (days)") or 0)
+            T = float(col("Orbital Epoch Value", "Epoch (BJD)") or 0)
+            D = float(col("Transit Duration (hours) Value", "Duration (hours)") or 0)
         except ValueError:
             continue
         if T > 2400000:
             T -= 2457000
-        out[int(r["TIC"])].append({"toi": r["Full TOI ID"], "P": P, "T": T, "D": D})
+        toi = col("Full TOI ID", "TOI")
+        out[int(col("TIC", "TIC ID"))].append({"toi": toi, "P": P, "T": T, "D": D})
     return out
 
 
