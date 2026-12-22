@@ -279,7 +279,7 @@ def plot_events(
 def pixel_checks(
     tic: int, events: list[dict[str, Any]], tp_dir: str, od: Path
 ) -> list[dict[str, Any]]:
-    """Difference image per event; the TIC star nearest where light went missing."""
+    """Difference image per event, fitted jointly at the target and its neighbours."""
     from . import pixels as px
 
     nb_file = od / "neighbours.json"
@@ -312,17 +312,10 @@ def pixel_checks(
                 continue
             x, y = w.world_to_pixel_values(s["ra"], s["dec"])
             stars.append({**s, "x": float(x), "y": float(y)})
-        cx, cy = r["d"]["diff_centroid"]
-        near = min(stars, key=lambda s: np.hypot(s["x"] - cx, s["y"] - cy))
         r["stars"] = stars
-        r["nearest"] = {
-            "tic": near["tic"],
-            "tmag": near["tmag"],
-            "is_target": near["tic"] == tic,
-            "dist_arcsec": round(
-                float(np.hypot(near["x"] - cx, near["y"] - cy)) * 21, 1
-            ),
-        }
+        sigma = px.psf_width(r["tp"], r["d"]["out"])
+        r["fit"] = px.joint_fit(r["tp"], r["d"], stars, tic, sigma)
+        r["verdict"] = px.verdict(r["fit"])
     return rows
 
 
@@ -398,24 +391,42 @@ def pixel_section(rows: list[dict[str, Any]], tic: int, od: Path) -> list[str]:
         "",
         (
             "Difference image = mean of the frames 0.75-2.25 durations from mid-event "
-            "minus the mean of the middle 80% of the event. Its centroid (3x3 pixels "
-            "around the most significant pixel) is matched to the nearest TIC star within 5 magnitudes "
-            "of the target. A TESS pixel is 21 arcsec, so a star closer than about a "
-            "pixel cannot be told from the target this way."
+            "minus the mean of the middle 80% of the event. It is fitted with a point "
+            "source at the target AND at every TIC star within 5 magnitudes and 4 pixels "
+            "of it, all at once, so a neighbour that happens to vary during the event "
+            "does not take the target's dip. Each amplitude is shown as the eclipse it "
+            "implies for that star (approximate). A TESS pixel is 21 arcsec; stars "
+            "closer than one pixel are one source here, named together."
         ),
         "",
-        "| Sector | Mid-time | Depth in aperture (ppm) | Peak pixel SNR | Offset from target | Nearest TIC star | Peak on target pixel |",
-        "|---|---|---|---|---|---|---|",
+        "| Sector | Mid-time | Depth in aperture (ppm) | Target dims | Neighbours dimming (>= 3 sigma) | Verdict |",
+        "|---|---|---|---|---|---|",
     ]
     for r in rows:
-        e, d, nr = r["event"], r["d"], r["nearest"]
-        who = (
-            "the target" if nr["is_target"] else f"TIC {nr['tic']} (T={nr['tmag']:.1f})"
+        e, d = r["event"], r["d"]
+        tg = next((f for f in r["fit"] if f["is_target"]), None)
+        tg_s = (
+            f"{tg['depth_pct']:.2f}% ± {tg['depth_err_pct']:.2f} ({tg['z']:.1f} sigma)"
+            + (
+                f", with TIC {', '.join(map(str, tg['merged']))}"
+                if tg["merged"]
+                else ""
+            )
+            if tg
+            else "-"
+        )
+        nbs = [f for f in r["fit"] if not f["is_target"] and f["z"] >= 3]
+        nb_s = (
+            "; ".join(
+                f'TIC {f["tic"]} (T={f["tmag"]:.1f}, {f["sep_arcsec"]:.0f}"): '
+                f"{f['depth_pct']:.1f}% ({f['z']:.0f} sigma)"
+                for f in nbs
+            )
+            or "none"
         )
         L.append(
-            f"| {e['sector']} | {e['t0']:.2f} | {d['depth_aperture_ppm']:.0f} | "
-            f'{d["peak_snr"]:.1f} | {d["offset_arcsec"]:.0f}" | {who}, '
-            f'{nr["dist_arcsec"]:.0f}" away | {"yes" if d["peak_on_target_pixel"] else "no"} |'
+            f"| {e['sector']} | {e['t0']:.2f} | {d['depth_aperture_ppm']:.0f} | {tg_s} | "
+            f"{nb_s} | {r['verdict']} |"
         )
     nb = [s for s in rows[0]["stars"] if s["tic"] != tic]
     if nb:
@@ -430,8 +441,8 @@ def pixel_section(rows: list[dict[str, Any]], tic: int, od: Path) -> list[str]:
             "",
             (
                 f"Closest other TIC star within 5 magnitudes: TIC {nb[k]['tic']} "
-                f'(T = {nb[k]["tmag"]:.1f}), {dist[k]:.0f}" from the target. Rows with a peak '
-                f"pixel SNR below 5 do not locate anything."
+                f'(T = {nb[k]["tmag"]:.1f}), {dist[k]:.0f}" from the target. "unclear" means '
+                f"no star's dip reaches 3 sigma."
             ),
         ]
     L += ["", "![pixels](pixels.png)", ""]

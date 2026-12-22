@@ -2688,3 +2688,37 @@ For the events like each CTOI's, at a peak pixel SNR of 5 or more:
 These centroids have no error estimate: they are a screen that points at
 which stars to look at, not a measurement. The pages now carry the image grid
 (`pixels.png`), the table, and the closest TIC neighbour.
+
+
+## The off-target candidates, and a joint fit (2026-12-22)
+
+Neither neighbour flagged above has a 2-minute light curve, a SPOC TCE, a TOI
+or a CTOI, so the check is done in the target's own pixel files.
+
+**The first fit tested one star at a time, and that misled.** For CTOI
+355881602.01, sector 89, a source at TIC 355881671 (T = 14.0, 3 pixels away)
+fitted best by chi2 3,508. Its pixel light curve shows why: it is a separate
+eclipsing binary with a period of about 0.5 d and eclipses of about 15% in its
+own pixel, and one fell during the target's event. It was the largest feature
+in the difference image, so it won, and the target's own dip went unexplained.
+
+`pixels.joint_fit` now fits a point source at the target AND at every TIC
+star within 5 magnitudes and 4 pixels at once (Gaussian width from the
+target's out-of-event image; stars closer than one pixel merged, because a
+fit cannot split them). Each amplitude is reported as the eclipse it implies
+for that star; the verdict per event is target, neighbour, both or unclear
+(3 sigma). Merging at half a pixel was tried first: on CTOI 278990954.01 a
+neighbour 11 arcsec away then took a positive amplitude and the target a
+negative one, which is the fit trading two unresolved stars against each
+other, not a measurement.
+
+| CTOI | Joint fit | Conclusion |
+|---|---|---|
+| 224307602.01 | TIC 224307603 (T = 13.3, 48") dims 5.2% (22 sigma) in S24 and 4.8% (31 sigma) in S49; the target 0 | **on the neighbour**: not the target's planet |
+| 355881602.01 | target dims 0.4-0.55% in all three sectors (5-12 sigma); in S89 TIC 355881671 also dims 6.4% | **on the target** (or the T = 12.6 star 9" away, unresolved); S89 overlaps a neighbour's eclipse |
+| 293649602.01 | target in all four secondaries (5-12 sigma) | on the target: the eclipsing binary |
+| 207501148.01, 5364106.01/.02 | target in every event | on the target |
+| 427344083.01 | target (6-8 sigma) plus a 3-4 sigma neighbour | on the target |
+| 278990954.01 | no source fits in 3 of 4 sectors | unclear: the dip is about a pixel off the target, between unresolved stars |
+
+SPOC's 0.50-d TCE on TIC 355881602 is very likely light from TIC 355881671.
