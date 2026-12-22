@@ -2790,3 +2790,58 @@ leaves those out: 31 of the 134 second events on TOI stars are such transits
 (23 of them TOI-2404.01/.02 on CTOI 142087638.01). After that, 15 singles on
 TOI stars have a second event that no TOI explains. Of those, TOI-790.03 is
 the only one checked in the pixels so far.
+
+
+### The other 14 unexplained second events (2026-12-22)
+
+Each is a PHT single on a star with a periodic TOI, with a second event no
+TOI ephemeris explains. In every case but one, the CTOI became that TOI, and
+the TOI's period is the longest alias of two or three transits years apart
+(ExoFOP's comment says so: "period likely shorter"). Our extra event then
+pins the period. Checked per case: the box depth at every TOI-predicted
+transit in the 2-minute data (scanned ±0.75 d over three durations, because
+a fixed box at the predicted time missed a transit 0.08 d early), the
+coverage check with all events, and the joint difference image.
+
+**Two cases are published, and the method gets both right.** TOI-2010.01
+(CP): the S82 event and the TOI's two transits share 141.83 d = 1134.67/8,
+the archive's period for TOI-2010 b. TOI-2295.01 (TOI period 60.07 d): our
+S53 and S75 events are at exactly half phase, and every half-phase epoch in
+the data dips (679 ± 43 ppm over 7 epochs at 30.03 d, against 713 ± 57 at
+60.07 d). The archive has TOI-2295 b at 30.0333 d.
+
+**The period pinned (if the extra event is the same planet):**
+
+| TOI | TOI period | Events | Period the data leave | Pixels of the extra event |
+|---|---|---|---|---|
+| 6480.01 | 750.24 | S35, S62 (TOI) + S88 (4,830 ppm) | **46.89 d**, the only one | target 12 sigma (+ faint neighbour) |
+| 4629.01 | 714.70 | S13, S39, S66 (TOI) + S101, S103 (51.0 d apart, 460 ppm) | **51.05 d**, the only one | unclear (shallow) |
+| 4563.01 | 743.48 | S12, S39 (TOI) + S65, S66 (39.1 d apart, 5,300 ppm) | **~39.13 d** | target 8 sigma |
+| 1892.01 | 1837.89 | S2, S69 (TOI) + S107 (1,050 ppm, SNR 7.9) | **83.54 d**, the only one | target 3.4 sigma |
+| 1895.01 | 748.07 | S12, S39 + S100 (4,210 ppm, classifier 0.57) | **74.81 d**, the only one | target 7 sigma |
+| 3500.02 | single (S64) | S64 + S90 + S101 (7,100-7,600 ppm) | 350.32 d or a divisor (11 allowed) | target 22 sigma |
+| 1861.01 | 742.51 | S11, S39, S93 (on 742.51) + the TOI's epoch (3782.96) | **67.50 d** if that epoch is a transit | all three target |
+
+- TOI-4563.01: `common_periods` found no shared period because the S66
+  transit is 0.08 d from a linear ephemeris, more than its tolerance. Tested
+  directly, 39.13 d has no contradicting epoch.
+- TOI-1895.01: there is no transit at the TOI's epoch (2362.93: 497 ± 212 ppm
+  against 4,600). The S39 transit is at 2378.47, 15.5 d later, exactly one
+  TOI period after S12. The catalogue epoch looks wrong.
+- TOI-1861.01: our three transits are on 742.51 d, but the TOI's epoch
+  (updated 2026-08-13) is 67.5 d = 742.51/11 off them, and no 2-minute
+  sector covers it. If it is a real transit, 67.50 d is the only period left.
+
+**Contradiction.** TOI-2294.01 (340.39 d, from 2022): the ephemeris, and
+every alias of it, predicts a transit in S76 at 3393.63. There is none (218 ±
+94 ppm at best within ±0.75 d, against 680). With the S59 event, no period
+fits all three events.
+
+**Weak or unexplained, not followed:** TOI-6076.01 S52 (half the depth, 432 ±
+82 ppm), TOI-6831.01 S43 (771 ± 219 ppm), TOI-4632.01 S79 (1,020 ppm, 17 d
+before a TOI transit, pixels unclear), TOI-2008.01 (already FP; S106 at half
+depth).
+
+Results: `runs/unexplained-14.json`. ⚠️ Only the TOI table and the
+archive's composite table were checked; a period may already be in a paper
+or in ExoFOP's observing notes.
