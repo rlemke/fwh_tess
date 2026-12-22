@@ -2779,7 +2779,8 @@ It is on no TOI-790.01 or .02 ephemeris (.01 transits fall at 3747.4 and
 3946.9), and its difference image is on the target (6 sigma, no neighbour).
 The coverage check with the two events leaves **two periods: 726.9 d and
 363.4 d** (363.4 d places one transit in a gap). The TOI list (last updated
-for .03 on 2024-03-14) predates S96.
+for .03 on 2024-03-14) predates S96. (Already proposed on ExoFOP:
+726.94 d or half, 2026-11-14; see "What ExoFOP already had" below.)
 
 The duos had grouped it with two TOI-790.01 transits (S9, S38). An event
 counted as explained only when the reference event was on the same ephemeris,
@@ -2820,7 +2821,7 @@ the data dips (679 ± 43 ppm over 7 epochs at 30.03 d, against 713 ± 57 at
 | 1892.01 | 1837.89 | S2, S69 (TOI) + S107 (1,050 ppm, SNR 7.9) | 83.54 d, the only one (tentative, see below) | target 3.4 sigma |
 | 1895.01 | 748.07 | S12, S39 + S100 (4,210 ppm, classifier 0.57) | **74.81 d**, the only one | target 7 sigma |
 | 3500.02 | single (S64) | S64 + S90 + S101 (7,100-7,600 ppm) | 350.32 d or a divisor (11 allowed) | target 22 sigma |
-| 1861.01 | 742.51 | S11, S39, S93 (on 742.51) + the TOI's epoch (3782.96) | **67.50 d** if that epoch is a transit | all three target |
+| 1861.01 | 742.51 | S11, S39, S93 (on 742.51) | ~~67.50 d~~ **withdrawn**: see below | all three target |
 
 - TOI-4563.01: no constant period fits the four transits. Fitted
   mid-times (trapezoid on a quadratic baseline, about 2.6 min errors) on the
@@ -2837,9 +2838,13 @@ the data dips (679 ± 43 ppm over 7 epochs at 30.03 d, against 713 ± 57 at
 - TOI-1895.01: there is no transit at the TOI's epoch (2362.93: 497 ± 212 ppm
   against 4,600). The S39 transit is at 2378.47, 15.5 d later, exactly one
   TOI period after S12. The catalogue epoch looks wrong.
-- TOI-1861.01: our three transits are on 742.51 d, but the TOI's epoch
+- TOI-1861.01: our three transits are on 742.51 d. The TOI-table epoch
   (updated 2026-08-13) is 67.5 d = 742.51/11 off them, and no 2-minute
-  sector covers it. If it is a real transit, 67.50 d is the only period left.
+  sector covers it. We first read it as a transit, which left 67.50 d.
+  **Withdrawn:** an observer's transit on ExoFOP at BJD 2459736.695 falls
+  16.5 cycles from ours at 67.50 d, so that period is excluded. It falls
+  exactly 6 cycles from ours at 185.628 d, the period already proposed on
+  ExoFOP. The TOI-table epoch is on no period consistent with both.
 
 **Contradiction.** TOI-2294.01 (340.39 d, from 2022): the ephemeris, and
 every alias of it, predicts a transit in S76 at 3393.63. There is none (218 ±
@@ -2851,6 +2856,38 @@ fits all three events.
 before a TOI transit, pixels unclear), TOI-2008.01 (already FP; S106 at half
 depth).
 
-Results: `runs/unexplained-14.json`. ⚠️ Only the TOI table and the
-archive's composite table were checked; a period may already be in a paper
-or in ExoFOP's observing notes.
+Results: `runs/unexplained-14.json`.
+
+### What ExoFOP already had (checked 2026-12-22)
+
+ExoFOP's target pages (`target.php?id=TIC&json`) list periods uploaded by
+community members next to the TOI table. The TOI table and the archive's
+composite table do not show them. Checked there, most of the periods above
+had **already been proposed**, with the same values:
+
+| Target | On ExoFOP | Ours |
+|---|---|---|
+| TOI-6480.01 | 46.8905 d (2023-06) | 46.89049 ± 0.00012 d |
+| TOI-4563.01 | 39.12815 d (2023-07) | ~39.13 d; with S66, residuals −25/+47/−23/0 min |
+| TOI-4629.01 | 51.0497543 d (2026-06) | 51.04966 ± 0.00014 d |
+| TOI-1895.01 | 74.8075578 d (2026-05) | 74.80754 ± 0.00003 d |
+| TOI-3500.02 | ≤ 350.3 d, "likely much shorter" (2026-06) | 350.315/n, with n = 1-7, 10, 15, 19, 20 allowed |
+| TOI-790.03 | 726.94 d or half (2026-11) | 726.9406 d or 363.47 d |
+| TOI-1861.01 | 185.628 d, from an observed transit (2026-07) | our 67.50 d withdrawn; 185.628 d consistent |
+| TIC 293649602.01 | eccentric EB; CTOI = secondary; 51.978321 d (2026-09) | 51.97851 ± 0.00006 d |
+
+So these are independent confirmations, not discoveries. What is not on
+ExoFOP:
+- 224307602.01 dims on its neighbour TIC 224307603;
+- TOI-2294.01's predicted S76 transit is absent;
+- TOI-4563.01's timing scatter with S66;
+- the TOI-1892.01 event at 83.54 d (tentative);
+- the TOI-table epochs of TOI-1895.01 and TOI-1861.01 are not transits;
+- the per-transit durations and difference-image locations.
+
+Per-transit durations all agree (chi2 near dof for every TOI). Depths
+disagree only for TOI-1892.01 (chi2 = 40 for 2 dof). Draft notes: `runs/exofop-draft-2026-12-22.md`
+(and `.pdf`), with the fits in `runs/exofop-ephemerides.json` and
+`runs/exofop-durations.json`; none submitted.
+
+⚠️ Check ExoFOP's user-uploaded entries before calling a period new.
