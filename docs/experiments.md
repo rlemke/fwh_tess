@@ -2447,3 +2447,41 @@ recovery is lower in every depth bin (59% of deep injections, against 74-86%).
 That is the next thing to look at, ahead of any further veto work: whether the
 control sample is fainter, or the light curves shorter or noisier, in the
 second extended mission.
+
+
+## Why sectors 56-108 are harder (2026-12-22)
+
+Two separate effects, measured on the control light curves (FA = an
+upside-down candidate at SNR >= 6 past the edge veto, with no other veto).
+
+**The drop in recovery is mostly the sample.** Median TESS magnitude of the
+controls: 10.05 (s1-13), 10.24, 10.57, 10.90, 11.25 (s56-108). In
+sectors 97-107 it is 14-15, with 6,000-15,000 ppm of noise per hour. A third
+of the s56-108 controls (679 of 2,117) have more than 3,000 ppm of noise per
+hour, against about 6% in s1-13. Within one noise bin, recovery is close to
+earlier years:
+
+| 1-h noise | s1-13 deep / mid | s56-108 deep / mid |
+|---|---|---|
+| < 300 ppm | 99 / 91% | 96 / 84% |
+| 300-500 | 97 / 56% | 93 / 51% |
+| 500-1,000 | 88 / 30% | 82 / 22% |
+| > 3,000 | 4 / 2% | 2 / 1% |
+
+So a recovery figure pooled over a sample says as much about the sample as
+about the detector. Future tables should be split by noise.
+
+**False alarms on QUIET stars really did rise.** Below 300 ppm per hour,
+FA is 9-12% in s1-39, 18% in s40-55 and 22% in s56-108. The noise bins above
+that show no trend. Part of it is common-mode: false alarms
+coincide in time with candidates on other control stars of the same sector
+(at least two other stars within 0.3 d: 38-48% of FA in s1-39, 51% in s56-108,
+against 16-32% at random times). Real events do not (10% of PHT events,
+25% of injections). Counted from candidate lists alone, though, the signal
+is too weak to veto on. Requiring >= 4 other stars removes 16% of false
+alarms and costs 5% of injections and 1% of PHT events.
+
+Next step suggested by this: a common-mode regression, like the background
+regression. Fit the candidate's flux against the median flux of the other
+stars on the same camera in that sector, and veto a dip that the ensemble
+explains.
