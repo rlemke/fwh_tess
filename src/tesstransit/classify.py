@@ -195,7 +195,9 @@ def _build_one(job: tuple) -> list[tuple]:
     if inv is not None:
         for i, e in enumerate(inv.get("events", [])):
             if _eligible(e):
-                rows.append(("neg", key, i, views_of(lc, 2.0 - f, e)))
+                # upside down on a PHT star: scored, never trained on
+                kind = "neg" if control else "pinv"
+                rows.append((kind, key, i, views_of(lc, 2.0 - f, e)))
     for i, r in enumerate(obs.get("inj", []) or []):
         e = r.get("event")
         if not _eligible(e):
@@ -208,7 +210,12 @@ def _build_one(job: tuple) -> list[tuple]:
 
 
 def build(run: str, lc_dir: str, out: str, workers: int = 8) -> dict[str, Any]:
-    """Views of every candidate at SNR >= 6 in one run directory."""
+    """Views of every candidate at SNR >= MIN_SNR in one run directory.
+
+    Upside-down candidates on PHT stars (kind "pinv") come LAST, so adding them
+    leaves the order of the training rows, and any saved out-of-fold scores,
+    unchanged.
+    """
     p = json.loads(Path(run, "plan.json").read_text())
     control = set(p["control"])
     obs = {
@@ -226,12 +233,11 @@ def build(run: str, lc_dir: str, out: str, workers: int = 8) -> dict[str, Any]:
         if k not in obs:
             continue
         path = os.path.join(lc_dir, key.rsplit("/", 1)[1])
-        jobs.append(
-            (path, k, obs[k], inv.get(k) if k in control else None, k in control)
-        )
+        jobs.append((path, k, obs[k], inv.get(k), k in control))
     with Pool(workers) as pool:
         res = pool.map(_build_one, jobs, chunksize=4)
-    rows = [r for rs in res for r in rs]
+    rows = [r for rs in res for r in rs if r[0] != "pinv"]
+    rows += [r for rs in res for r in rs if r[0] == "pinv"]
     kinds = np.array([r[0] for r in rows])
     np.savez_compressed(
         out,
@@ -245,7 +251,7 @@ def build(run: str, lc_dir: str, out: str, workers: int = 8) -> dict[str, Any]:
     )
     return {
         "light_curves": len(jobs),
-        **{k: int((kinds == k).sum()) for k in ("pos", "neg", "obs", "pht")},
+        **{k: int((kinds == k).sum()) for k in ("pos", "neg", "obs", "pht", "pinv")},
     }
 
 
@@ -433,12 +439,13 @@ def score(model: str, views: str, run: str, oof: str | None = None) -> dict[str,
     s = _predict(load_model(model), V)
     if oof is not None:
         o = np.load(oof)
+        o = np.concatenate([o, np.full(len(s) - len(o), np.nan)])
         s = np.where(np.isfinite(o), o, s)
     look: dict[tuple, float] = {}
     for kind, key, i, v in zip(V["kind"], V["key"], V["idx"], s):
         look[(str(kind), str(key), int(i))] = float(v)
     n = 0
-    for name, kinds in (("observed", ("obs", "pht")), ("inverted", ("neg",))):
+    for name, kinds in (("observed", ("obs", "pht")), ("inverted", ("neg", "pinv"))):
         rows = _read(f"{run}/{name}.jsonl")
         with open(f"{run}/{name}-cnn.jsonl", "w") as fh:
             for r in rows:

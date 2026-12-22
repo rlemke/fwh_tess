@@ -2539,3 +2539,46 @@ deep-injection recovery and 2 periodic PHT events. ⚠️ The rule was found by
 looking at s56-108, so these figures are not a hold-out, and lean0 stays
 the default until a fresh one exists. Data from sector 109 on is the
 next chance, though the CTOI list lags the data by months.
+
+
+## A lower threshold, and single events that repeat (2026-12-22)
+
+**SNR 5 with the classifier.** The search floor is already SNR 5, so these
+candidates were stored and scored all along (classifier dev2; sectors 1-39 out of fold).
+
+| | PHT single s1-39 | FA s1-39 | PHT single s40-108 | FA s40-108 |
+|---|---|---|---|---|
+| cnn80, SNR 6 | 72/92 | 1.4% | 31/35 | 0.9% |
+| cnn80, SNR 5 | 75/92 | 1.8% | 32/35 | 1.0% |
+| cnn50, SNR 5 | 81/92 | 3.7% | 32/35 | 2.8% |
+| no veto, SNR 5 | 87/92 | 25.5% | 33/35 | 32.1% |
+
+(FA = the larger of the upside-down and observed control rates.) A small
+gain, at little cost. Below SNR 5 the detector itself is the limit: with no
+veto, SNR 5 already finds 95% of PHT single events, and injections below
+1,000 ppm are found 29% of the time.
+
+**Pairs across sectors (`duos.py`).** Two events on one star in different
+sectors pair when depth agrees within a factor 2 and duration within 1.5,
+at SNR >= 5, past the edge veto, with a classifier score >= 0.5 on both.
+Upside-down events on PHT stars were not scored before, so `classify build`
+now scores them too (kind `pinv`). These rows are appended after the training
+rows, so the out-of-fold scores still align.
+
+* Chance, measured upside down on the 159 PHT stars observed in two or more
+  sectors (median 5 sectors): a pair on 0 stars at cnn >= 0.5, 2 at 0.3,
+  4 at 0.2 and 11 at 0.1.
+* Truth where it exists: 64 of the PHT single CTOIs we detect have a matching
+  event in another sector. On stars that now carry a periodic TOI, 85 of 134
+  such second events fall on that same TOI's ephemeris at BOTH events.
+  Chance is about 1% per event. (Allowing a different TOI on the star for
+  each event gives 109.) Many PHT "single" CTOIs have since become periodic
+  TOIs, and the pairing finds their other transits without being told.
+* What is left: 18 PHT singles with a second event and no periodic TOI. The
+  strongest is CTOI 293649602.01, with events in s7, s34, s61 and s88 (1,190-1,730
+  ppm, SNR 11-15) spaced 727.7, 1,455.4 and 2,183.1 d. Every gap is a multiple
+  of 727.7 d. ⚠️ The allowed-period lists in `runs/duos-s1-108.json` are only
+  gap / n. They do not yet remove periods that would have put a transit into
+  data where none was seen. A short alias such as 23.9 d for CTOI 128703021.01
+  would be visible in every sector, so the list overstates what is allowed.
+  That coverage check is the next step before quoting any period.

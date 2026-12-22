@@ -957,7 +957,7 @@ def match(
     observed: str,
     inverted: str,
     out: str,
-    thresholds: tuple[float, ...] = (6, 7, 8, 9, 10, 12),
+    thresholds: tuple[float, ...] = (5, 5.5, 6, 7, 8, 9, 10, 12),
 ) -> dict[str, Any]:
     """Recall on PHT, false alarms upside down, completeness by injection."""
     p = json.loads(Path(plan_json).read_text())
