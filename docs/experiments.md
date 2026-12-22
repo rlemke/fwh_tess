@@ -2722,3 +2722,71 @@ other, not a measurement.
 | 278990954.01 | no source fits in 3 of 4 sectors | unclear: the dip is about a pixel off the target, between unresolved stars |
 
 SPOC's 0.50-d TCE on TIC 355881602 is very likely light from TIC 355881671.
+
+
+## Pixel checks on every detected Planet Hunters candidate (2026-12-22)
+
+`tesstransit.pixcheck` runs the joint fit on all 170 PHT CTOIs the
+single-event search detects: the detected events at PHT's times (SNR >= 5,
+away from sector edges; the strongest per sector, at most four sectors), 241
+events in 233 target pixel files.
+
+| Status | target | target, "both" in a sector | both | unclear | neighbour |
+|---|---|---|---|---|---|
+| confirmed or known (28) | 24 | 1 | 1 | 2 | **0** |
+| TOI candidate (80) | 49 | 3 | 7 | 20 | 1 |
+| CTOI only (56) | 38 | 1 | 2 | 14 | 1 |
+| false positive (6) | 4 | 1 | 0 | 1 | 0 |
+
+- **No confirmed planet is called "neighbour".** Two show a neighbour at
+  3-4.6 sigma (TOI-1899.01, TOI-4562.01), so a neighbour that weak is the
+  fit's own systematic error, not evidence.
+- The false positives are on the target or unclear: they are mostly
+  eclipsing binaries on the star, which pixels cannot separate from a planet.
+- Most "unclear" events are shallow singles that do not show in the pixels.
+
+**The window must use PHT's duration.** The search box comes from a 2-24 h
+grid. A first pass with it gave three "neighbour" CTOIs. With PHT's duration
+(220 of 241 events; the box otherwise), 19 verdicts changed and two of the
+three went: 264766922.01 is on the target at 13 sigma with PHT's 2.7 h, where
+a 16 h window had put it on a neighbour. TOI-6666.01 (256429408.01) changes
+from target at 6 h to neighbour at 24 h, so it is evidence of neither.
+`pixcheck` takes PHT's duration whenever there is one.
+
+**What stands:**
+
+1. 224307602.01: on TIC 224307603 at 16-22 sigma with either window.
+2. TOI-5584.01 (29169215.01): the single fit gave a faint Gaia-only neighbour
+   at 4.6-4.8 sigma. On the TOI ephemeris (18.63 d, 3.4 h), the S47 transit is
+   on the target (5.7 sigma) and the stacked S47 image too. **On the target.**
+3. TOI-790.03 (308994098.03): TIC 308994092 (T = 13.6, 45") appears at
+   5.7-7.6 sigma beside a 10-16 sigma target. The same neighbour appears on
+   the transits of TOI-790.01, the 199.6-d planet on the same star (3.3-3.5
+   sigma in 2 of 4). A 2.9% eclipse of a star 4.6 magnitudes fainter cannot
+   make a 0.24% dip in the target's aperture. **On the target**, and the
+   neighbour is the bright star's (T = 9.0) wings.
+
+`pixels.difference` takes an optional period, which stacks every transit in
+the file; used for TOI-790.02 (229 ppm, too shallow per sector) and
+TOI-5584.01.
+
+### A second transit of TOI-790.03
+
+TOI-790.03 is a single transit (S69, BTJD 3203.62, 17.4 h, 1,630 ppm; PHT's
+note: "Period predicted to be around 600 days"). The search finds an event of
+the same shape in **S96 at BTJD 3930.57** (SNR 29, 2,530 ppm in a 16-h box).
+It is on no TOI-790.01 or .02 ephemeris (.01 transits fall at 3747.4 and
+3946.9), and its difference image is on the target (6 sigma, no neighbour).
+The coverage check with the two events leaves **two periods: 726.9 d and
+363.4 d** (363.4 d places one transit in a gap). The TOI list (last updated
+for .03 on 2024-03-14) predates S96.
+
+The duos had grouped it with two TOI-790.01 transits (S9, S38). An event
+counted as explained only when the reference event was on the same ephemeris,
+so another planet's transit read as a second event, and the coverage check
+then ruled out every period. Each second event now carries `other_toi` (on
+another TOI's ephemeris while the reference is not), and the coverage check
+leaves those out: 31 of the 134 second events on TOI stars are such transits
+(23 of them TOI-2404.01/.02 on CTOI 142087638.01). After that, 15 singles on
+TOI stars have a second event that no TOI explains. Of those, TOI-790.03 is
+the only one checked in the pixels so far.

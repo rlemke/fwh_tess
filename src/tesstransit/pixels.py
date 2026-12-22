@@ -91,10 +91,20 @@ def load_tp(path: str | Path) -> dict[str, Any]:
     }
 
 
-def difference(tp: dict[str, Any], t0: float, dur: float) -> dict[str, Any] | None:
-    """Out-minus-in image, its per-pixel SNR, and where the missing light is."""
+def difference(
+    tp: dict[str, Any], t0: float, dur: float, period: float | None = None
+) -> dict[str, Any] | None:
+    """Out-minus-in image, its per-pixel SNR, and where the missing light is.
+
+    With a period, every transit in the file is stacked: frames are taken by
+    their time from the nearest predicted mid-transit.
+    """
     t, cube = tp["t"], tp["cube"]
-    dt = np.abs(t - t0)
+    dt = (
+        np.abs(t - t0)
+        if not period
+        else np.abs((t - t0 + period / 2) % period - period / 2)
+    )
     i_in = dt < IN_FRAC * dur / 2
     i_out = (dt > GAP_FRAC * dur) & (dt < (GAP_FRAC + OUT_DURS) * dur)
     if i_in.sum() < 5 or i_out.sum() < 10:

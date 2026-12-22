@@ -88,3 +88,19 @@ def test_joint_fit_puts_a_neighbour_eclipse_on_the_neighbour() -> None:
     d = px.difference(tp, 1.5, 4 / 24)
     fit = px.joint_fit(tp, d, stars, 1, 0.7)
     assert px.verdict(fit) == "neighbour"
+
+
+def test_period_stacks_every_transit() -> None:
+    rng = np.random.default_rng(5)
+    t = np.arange(0, 6, 2 / 1440)  # predicted mid-times 1, 3, 5 only
+    cube = 1000 + rng.normal(0, 1, (len(t), 9, 9))
+    for tc in (1.0, 3.0, 5.0):
+        cube[np.abs(t - tc) < 2 / 24, 4, 4] -= 2
+    ap = np.zeros((9, 9), bool)
+    ap[3:6, 3:6] = True
+    tp = {"t": t, "cube": cube, "aperture": ap, "target_xy": (4.0, 4.0)}
+    one = px.difference(tp, 1.0, 4 / 24)
+    all3 = px.difference(tp, 1.0, 4 / 24, period=2.0)
+    assert one is not None and all3 is not None
+    assert abs(all3["n_in"] - 3 * one["n_in"]) <= 3  # float edges
+    assert all3["snr"][4, 4] > 1.4 * one["snr"][4, 4]

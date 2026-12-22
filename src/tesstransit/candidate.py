@@ -292,7 +292,7 @@ def pixel_checks(
         if e["sector"] not in tps:
             tps[e["sector"]] = px.load_tp(p)
         tp = tps[e["sector"]]
-        d = px.difference(tp, e["t0"], e["dur_h"] / 24)
+        d = px.difference(tp, e["t0"], e["dur_h"] / 24, e.get("period"))
         if d is not None:
             rows.append({"event": e, "tp": tp, "d": d})
     if not rows:

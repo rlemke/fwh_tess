@@ -152,7 +152,8 @@ def test_period(
 
 def check(cand: dict[str, Any], lc_dir: str, p_min: float = 1.0) -> dict[str, Any]:
     """Allowed periods of one second-event candidate from duos.json."""
-    ev = [cand["ref"], *cand["others"]]
+    # An event on another TOI's ephemeris is that planet's transit, not this one's.
+    ev = [cand["ref"], *(e for e in cand["others"] if not e.get("other_toi"))]
     times = sorted(e["t0"] for e in ev)
     dur = float(np.median([e["dur_h"] for e in ev])) / 24
     depth = float(np.median([e["depth_ppm"] for e in ev])) / 1e6

@@ -193,6 +193,13 @@ def analyse(runs: list[str], tois_csv: str, cnn: float = 0.5) -> dict[str, Any]:
                     "snr": e["snr"],
                     "cnn": e.get("cnn"),
                     "on_toi": fits,
+                    # a transit of ANOTHER planet on the star: on its ephemeris
+                    # while the reference event is not
+                    "other_toi": [
+                        x["toi"]
+                        for x in periodic
+                        if on_ephemeris(x, e["t0"]) and x["toi"] not in fits
+                    ],
                 }
             )
         times = [e0["t0"]] + [x["t0"] for x in rows]
