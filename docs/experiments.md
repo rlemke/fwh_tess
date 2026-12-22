@@ -2582,3 +2582,60 @@ rows, so the out-of-fold scores still align.
   data where none was seen. A short alias such as 23.9 d for CTOI 128703021.01
   would be visible in every sector, so the list overstates what is allowed.
   That coverage check is the next step before quoting any period.
+
+
+## Which periods the data allow, and a page per candidate (2026-12-22)
+
+`coverage.py` takes each Planet Hunters single that has a second event
+(`duos.py`) and tests every period that divides the gaps between its events,
+down to 1 d. At each predicted transit that falls in 2-minute data (half the box
+and a baseline on both sides covered), it measures the depth with the
+detector's local-baseline box. A period is ruled out when the weighted mean
+depth over those transits is below half the depth seen, at 3 sigma, or when
+any one of them is more than twice as deep, at 3 sigma. Sectors seen only in
+full-frame images count as unobserved, so the list is an upper bound.
+
+The second rule was added after the first candidate: at 8.663 d the "transits"
+the period predicted landed on three dips about five times deeper, and their
+mean let the period through.
+
+**Validation.** On the 27 candidates whose events all lie on one known TOI's
+ephemeris, the TOI's period is in the allowed list every time (27 of 27). The
+candidates with nothing allowed are mostly on stars with two TOIs (TOI-790,
+791, 1873, 2404), where the paired events come from different planets.
+
+**The 18 with no periodic TOI** (catalogue of 2026-03-14):
+
+| CTOI | Events | Allowed periods | Note |
+|---|---|---|---|
+| 229608594.01 | 3 | 146.578 d only | SPOC multi-sector TCE at 146.58 d |
+| 278990954.01 | 4 | 175.39 d only | SPOC TCE at 175.40 d; the star also has an 18,000 ppm TCE at 542 d |
+| 355881602.01 | 3 | 68.745 d only | SPOC TCE at 68.75 d; 6,700 ppm deep |
+| 128703021.01 | 4 | 23.884 d only | no predicted transit falls in data, so this rests on gaps |
+| 207501148.01 | 2 | 5, 110.7-664 d | SPOC TCE at 110.69 d |
+| 224307602.01 | 2 | 8, 30.4-670 d | SPOC TCE at 60.87 d, also allowed |
+| 293649602.01 | 4 | 12, 52.0-727.7 d | an eclipsing binary, below |
+| 103633672.01, 267608606.01 | 2, 3 | none | no single period fits |
+| 9 others | 2 | 6-46 each | |
+
+Where SPOC has a multi-sector TCE on the star, its period is in our list. Five
+of the 18 have one, so for those this adds nothing SPOC did not find; the TOI
+list simply has not caught up.
+
+**CTOI 293649602.01 is most likely the secondary eclipse of an eccentric
+eclipsing binary.** The star has four shallow dips (1,200-1,700 ppm: sectors
+7, 34, 61, 88; the CTOI) and three deep ones (7,200-7,900 ppm: sectors 32, 34,
+88). At P = 51.979 d, all four shallow dips sit at one phase and all three deep
+ones 8.67 d later (phase 0.167). The deep dip's partner in sector 32 and the
+shallow dip's partner in sector 61 both fall in data gaps. SPOC's multi-sector
+fit puts the deep dips at 75.37 d, which does not fit the one at BTJD 2247.58.
+`candidate.py` reports this as "other events on the same period"; it is the
+only one of the 18 with three events at one phase.
+
+**Pages.** `python -m tesstransit.candidate` writes `page.md`,
+`sectors.png` (every sector, 30-minute bins, events marked) and `events.png`
+(per event, ±1.5 d: flux, background, centroid column and row) per CTOI. The
+layout follows a volunteer's Planet Hunters Talk post: an event table with
+mid-times in BTJD and depth errors, the catalogue's TCEs, the allowed periods,
+and the upside-down chance rate. It has no difference images; those need target
+pixel files.
