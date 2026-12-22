@@ -541,6 +541,18 @@ DEFAULT_VETO = "lean0"
 DEFAULT_SNR = 6.0
 
 
+def max_gap_min(t: np.ndarray, t0: float, dur: float) -> float:
+    """Longest gap in minutes within ±max(1.5 durations, 6 h) of the event.
+
+    Gaps shorter than a segment break (0.5 d) stay inside a segment, at the
+    same cadences on every star of the sector. Measured over s1-108: a gap of
+    over an hour lies near 15% of the false alarms that pass lean0, against
+    3% of injected transits and none of the PHT events.
+    """
+    w = t[np.abs(t - t0) < max(1.5 * dur, 0.25)]
+    return round(float(np.max(np.diff(w)) * 1440), 1) if len(w) > 2 else 999.0
+
+
 def detect(
     t: np.ndarray,
     f: np.ndarray,
@@ -613,6 +625,7 @@ def detect(
                     else {"dbic": None, "alt": None, "dbic_null": None}
                 ),
                 "asym": round(asymmetry(t, flats[li][1], t0, d, dep), 3),
+                "max_gap_min": max_gap_min(t, t0, d),
             }
         )
     for e in events:
@@ -870,6 +883,58 @@ VETOES: dict[str, Any] = {
     "all-reg+mc0": lambda e: VETOES["all-reg"](e) and _transit_wins(e, 0.0),
     "all-reg+mc10": lambda e: VETOES["all-reg"](e) and _transit_wins(e, 10.0),
 }
+
+
+def _cm_driven(e: dict[str, Any], tag: str = "cm") -> bool:
+    """The other stars' flux explains the dip (commonmode.py); untested = no."""
+    t, k = e.get(f"{tag}_t"), e.get(f"{tag}_kept")
+    if t is None or k is None:
+        return False
+    return abs(t) > 3 and k < 0.5
+
+
+MAX_GAP_MIN = 60.0
+
+
+def _gap_ok(e: dict[str, Any], limit: float = MAX_GAP_MIN) -> bool:
+    """No in-segment gap over ``limit`` minutes near the event; unknown = ok."""
+    g = e.get("max_gap_min")
+    return g is None or g <= limit
+
+
+for _g in (30, 60, 120):
+    VETOES[f"gap{_g}"] = lambda e, g=_g: e["edge_d"] >= 0.25 and _gap_ok(e, g)
+    VETOES[f"lean0+gap{_g}"] = lambda e, g=_g: VETOES["lean0"](e) and _gap_ok(e, g)
+    VETOES[f"cnn80+gap{_g}"] = lambda e, g=_g: VETOES["cnn80"](e) and _gap_ok(e, g)
+    VETOES[f"cnn50+gap{_g}"] = lambda e, g=_g: VETOES["cnn50"](e) and _gap_ok(e, g)
+
+
+def _pca_driven(e: dict[str, Any], kept: float = 0.5) -> bool:
+    k = e.get("pca_kept")
+    return k is not None and k < kept
+
+
+for _k in (0.3, 0.5, 0.7):
+    VETOES[f"pca{round(_k * 10)}"] = lambda e, k=_k: (
+        e["edge_d"] >= 0.25 and not _pca_driven(e, k)
+    )
+    VETOES[f"lean0+pca{round(_k * 10)}"] = lambda e, k=_k: (
+        VETOES["lean0"](e) and not _pca_driven(e, k)
+    )
+    VETOES[f"cnn80+pca{round(_k * 10)}"] = lambda e, k=_k: (
+        VETOES["cnn80"](e) and not _pca_driven(e, k)
+    )
+
+
+for _tag in ("cm", "cms"):
+    VETOES[_tag] = lambda e, tg=_tag: e["edge_d"] >= 0.25 and not _cm_driven(e, tg)
+    VETOES[f"lean0+{_tag}"] = lambda e, tg=_tag: (
+        VETOES["lean0"](e) and not _cm_driven(e, tg)
+    )
+    VETOES[f"cnn80+{_tag}"] = lambda e, tg=_tag: (
+        VETOES["cnn80"](e) and not _cm_driven(e, tg)
+    )
+
 
 # The classifier's vetoes (classify.py writes e["cnn"]); an event it did not
 # score passes, so a missing score can only overstate the false alarms.

@@ -2485,3 +2485,57 @@ Next step suggested by this: a common-mode regression, like the background
 regression. Fit the candidate's flux against the median flux of the other
 stars on the same camera in that sector, and veto a dip that the ensemble
 explains.
+
+
+## Common-mode regression: a null result, and a gap veto (2026-12-22)
+
+`commonmode.py` asks whether the other stars explain a candidate. Stars are
+aligned on CADENCENO, per sector and camera (a median of about 12 other
+stars, leave one out). It makes three tests:
+
+* **median ensemble** (`cm_*`, `cms_*` for the whole sector): flux fitted
+  with a quadratic baseline + box + c × ensemble. The ensemble correlates
+  with the flux near false alarms (|cm_t| > 5 for 12% of them, 1% of
+  injections, 0% of PHT events), but the box depth survives it: median
+  `cm_kept` is 1.00 for every class. As a veto it removes 11 of 211 upside-down
+  false alarms in s1-39, and none of those left after lean0.
+* **leading components** (`pca_kept`): the top three components of the other
+  stars' flux over the window, with free coefficients. This was the better
+  idea, since PDC removes systematics with a fit per star and leaves residuals
+  of different sign on each, which a median cancels. Also null: nothing
+  removed beyond lean0 or cnn80, in any sector range.
+* **scatter**: the other stars' cadence-to-cadence scatter at a false alarm's
+  time is normal (median ratio 1.00 for false alarms, injections and PHT
+  alike), so shared noise bursts are ruled out as well.
+
+So the time coincidence between false alarms on different stars is not a
+signal shared in the flux. It is shared DATA GAPS. Gaps shorter than a segment
+break (0.5 d) stay inside a segment, at the same cadences on every star.
+`max_gap_min` (the longest gap within ±max(1.5 durations, 6 h); now an event
+field of `detect`, and added afterwards by the commonmode pass) shows the
+following over s1-108:
+
+| Class | Gap over 60 min nearby |
+|---|---|
+| upside-down false alarms past lean0 | 15% |
+| injections | 3% |
+| PHT events | 0% |
+
+The effect is entirely in the later sectors. None of the lean0 survivors in
+s1-13 has such a gap, and in s1-55 the gap60 veto changes nothing.
+In s56-108:
+
+| Veto | PHT single | Periodic | Upside down | Observed controls | Injections |
+|---|---|---|---|---|---|
+| lean0 | 12/13 | 29/51 | 4.7% | 72 | 10/34/55% |
+| lean0+gap60 | 12/13 | 27/51 | 3.5% | 43 | 10/31/51% |
+| cnn80 (dev2) | 12/13 | 28/51 | 0.4% | 16 | 9/31/53% |
+| cnn80+gap60 | 12/13 | 26/51 | 0.3% | 15 | 9/30/50% |
+
+The classifier already removes almost all of these false alarms, presumably
+through its fill channel. The gap veto helps the rule-based lean0: a quarter
+fewer upside-down false alarms and 40% fewer observed ones, for 4 points of
+deep-injection recovery and 2 periodic PHT events. ⚠️ The rule was found by
+looking at s56-108, so these figures are not a hold-out, and lean0 stays
+the default until a fresh one exists. Data from sector 109 on is the
+next chance, though the CTOI list lags the data by months.
