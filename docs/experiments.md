@@ -2880,14 +2880,24 @@ So these are independent confirmations, not discoveries. What is not on
 ExoFOP:
 - 224307602.01 dims on its neighbour TIC 224307603;
 - TOI-2294.01's predicted S76 transit is absent;
-- TOI-4563.01's timing scatter with S66;
 - the TOI-1892.01 event at 83.54 d (tentative);
 - the TOI-table epochs of TOI-1895.01 and TOI-1861.01 are not transits;
 - the per-transit durations and difference-image locations.
 
 Per-transit durations all agree (chi2 near dof for every TOI). Depths
 disagree only for TOI-1892.01 (chi2 = 40 for 2 dof). Draft notes: `runs/exofop-draft-2026-12-22.md`
-(and `.pdf`), with the fits in `runs/exofop-ephemerides.json` and
+(and `.pdf`); the per-target proof copy is [exofop-notes-2026-12-22.md](exofop-notes-2026-12-22.md). Fits in `runs/exofop-ephemerides.json` and
 `runs/exofop-durations.json`; none submitted.
 
-⚠️ Check ExoFOP's user-uploaded entries before calling a period new.
+**TOI-4563.01's timing scatter is not new either** (checked later the same
+day). ExoFOP holds nine TFOP SG1 light curves of it (2023-06 to 2026-05), and
+the observers' notes already report the deviations: Brierfield (2025-01-27)
+41 min late, LCO-SAAO (2025-04-15) 16 min early, against the ephemerides of
+the time. ASTEP observed the S66 transit itself: its mid-time, 2460116.2205,
+is 2 min from ours. Fitting our four TESS times with the three ground times
+whose notes give one: P = 39.12828 d, residuals −21, +47, −27, −3 (TESS) and
+0, +12, −3 min (ground), chi2 = 413 for 5 dof. So the scatter is real and
+TFOP already sees it. The note moved to section B of the draft (v3).
+
+⚠️ Check ExoFOP's user-uploaded entries, AND the TFOP time series with their
+notes, before calling a period or a timing result new.
