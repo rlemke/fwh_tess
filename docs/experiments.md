@@ -2412,3 +2412,38 @@ views about a minute per year)::
 
 Needs the `ml` extra (torch). The default veto stays lean0, since cnn80
 needs a trained model beside the run.
+
+
+## A fresh hold-out: sectors 56-108 (2026-12-21)
+
+Pre-registered in `runs/pht-prereg-s56-108.md` before any of these sectors
+was fetched. Nothing had been tuned on them. There were 2,816 light curves:
+699 Planet Hunters and 2,117 no-TCE controls, with 20 injections per control.
+The search took 43 minutes. Thirteen PHT single events are visible.
+False-alarm rate = the larger of the upside-down and observed control rates,
+for every configuration.
+
+| Config | PHT single | Periodic | Upside down | Observed controls | False alarms | Injections |
+|---|---|---|---|---|---|---|
+| none | 12/13 | 31/51 | 21.4% | 419 (19.8%) | 21.4% | 13/39/59% |
+| **D: lean0** (>= 65%, <= 5%) | **12/13** | 29/51 | 4.7% | 72 (3.4%) | **4.7%** | 10/34/55% |
+| cnn50, all.pt | 12/13 | 28/51 | 0.9% | 31 (1.5%) | 1.5% | 11/34/55% |
+| **H: cnn80, all.pt** (>= 65%, <= 2.5%) | **10/13** | 28/51 | 0.2% | 14 (0.7%) | **0.7%** | 9/30/52% |
+| cnn80, dev2.pt (trained on 1-39) | 12/13 | 28/51 | 0.4% | 16 (0.8%) | 0.8% | 9/31/53% |
+
+Both passed. D only just passed: 4.7% against a 5% limit. The classifier at
+0.8 cuts false alarms about seven-fold for the same recall as the trained-on-1-39
+model, but the model trained on all of 1-55 lost two real events that the
+smaller one kept. Those are TOI candidates on TIC 393546540 (0.63 vs 0.93) and
+TIC 326053539 (0.60 vs 0.81). The best alternative for both was a step. The
+third miss is at SNR 5.6, below the threshold. A threshold chosen for one model
+is therefore not safe to carry over to a retrained one. Each retrain needs its
+own out-of-fold threshold, and 0.5 is the safer setting for the larger model
+(12/13 at 1.5%).
+
+These sectors are harder than 1-55 in a way not yet explained. With no veto, 21.4%
+of controls give a false alarm upside down (13.5-17% before), and injection
+recovery is lower in every depth bin (59% of deep injections, against 74-86%).
+That is the next thing to look at, ahead of any further veto work: whether the
+control sample is fainter, or the light curves shorter or noisier, in the
+second extended mission.
