@@ -2816,15 +2816,24 @@ the data dips (679 ± 43 ppm over 7 epochs at 30.03 d, against 713 ± 57 at
 |---|---|---|---|---|
 | 6480.01 | 750.24 | S35, S62 (TOI) + S88 (4,830 ppm) | **46.89 d**, the only one | target 12 sigma (+ faint neighbour) |
 | 4629.01 | 714.70 | S13, S39, S66 (TOI) + S101, S103 (51.0 d apart, 460 ppm) | **51.05 d**, the only one | unclear (shallow) |
-| 4563.01 | 743.48 | S12, S39 (TOI) + S65, S66 (39.1 d apart, 5,300 ppm) | **~39.13 d** | target 8 sigma |
-| 1892.01 | 1837.89 | S2, S69 (TOI) + S107 (1,050 ppm, SNR 7.9) | **83.54 d**, the only one | target 3.4 sigma |
+| 4563.01 | 743.48 | S12, S39 (TOI) + S65, S66 (39.1 d apart, 5,300 ppm) | **none: no constant period fits** (see below) | target 8 sigma |
+| 1892.01 | 1837.89 | S2, S69 (TOI) + S107 (1,050 ppm, SNR 7.9) | 83.54 d, the only one (tentative, see below) | target 3.4 sigma |
 | 1895.01 | 748.07 | S12, S39 + S100 (4,210 ppm, classifier 0.57) | **74.81 d**, the only one | target 7 sigma |
 | 3500.02 | single (S64) | S64 + S90 + S101 (7,100-7,600 ppm) | 350.32 d or a divisor (11 allowed) | target 22 sigma |
 | 1861.01 | 742.51 | S11, S39, S93 (on 742.51) + the TOI's epoch (3782.96) | **67.50 d** if that epoch is a transit | all three target |
 
-- TOI-4563.01: `common_periods` found no shared period because the S66
-  transit is 0.08 d from a linear ephemeris, more than its tolerance. Tested
-  directly, 39.13 d has no contradicting epoch.
+- TOI-4563.01: no constant period fits the four transits. Fitted
+  mid-times (trapezoid on a quadratic baseline, about 2.6 min errors) on the
+  nearest linear ephemeris, P = 39.128 d, leave residuals of -19, +49, -23 and
+  0 min (chi2 = 503 for 2 dof). S65 and S66 are 39.144 d apart, and S12 to
+  S39 is 19 x 39.131 d. `common_periods` found no shared period for the same
+  reason: S66 is 0.08 d from a linear ephemeris, more than its tolerance. The
+  data do not contradict 39.13 d at any covered epoch, so it may be a
+  planet near 39.13 d with large transit-timing variations, or more than one
+  object. Not a period to report.
+- TOI-1892.01: the 83.54-d fit is poor (residuals -20, +11, -9 min; chi2 =
+  8.3 for 1 dof), and the S2 transit is half the depth of the S69 and S107
+  ones (630 against 1,370-1,450 ppm). Tentative.
 - TOI-1895.01: there is no transit at the TOI's epoch (2362.93: 497 ± 212 ppm
   against 4,600). The S39 transit is at 2378.47, 15.5 d later, exactly one
   TOI period after S12. The catalogue epoch looks wrong.
