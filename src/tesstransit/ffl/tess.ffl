@@ -35,6 +35,21 @@ namespace tess.source {
       * alternate years (1-13 + 27-39) its table is wider than the stitch. */
     event facet StitchTCETable(sectors: Json, dest_dir: String) => (path: String, url: String, tces: Long)
         with Effect(kind = "external") with Cost(tier = "free")
+
+    /** A sector's TESS-SPOC full-frame-image (FFI) stars and SPOC's FFI TCEs.
+      *
+      * `path` is a manifest of the FFI light curves, leaving out every star
+      * in `exclude_path` (a 2-minute manifest from Targets), so a search
+      * covers only stars the 2-minute search never saw. `tce_path` is SPOC's
+      * FFI TCEs in the usual table layout, read from the per-star DV reports
+      * because SPOC publishes no FFI TCE table. Listed once, then kept.
+      *
+      * ⚠️ `dest_dir` must differ from Targets' `dest_dir`: both write a
+      * manifest-sNNNN.json. ⚠️ SPOC's FFI search starts at sector 36, and the
+      * TESS-SPOC light curves in the bucket end at sector 81. */
+    event facet FFITargets(sector: Int, dest_dir: String, exclude_path: String = "") => (
+        path: String, tce_path: String, summary_path: String, stars: Long, tces: Long
+    ) with Effect(kind = "external") with Cost(tier = "free") with Timeout(minutes = 30)
 }
 
 namespace tess {
@@ -390,6 +405,68 @@ namespace tess.workflows {
         yield SearchSectors(
             planets = each.planets, samples = each.samples, failed = each.failed,
             toi_sha256 = tois.sha256
+        )
+    }
+
+    /** One sector's full-frame-image stars that have no 2-minute light curve:
+      * the planet TOIs on them, a TCE / no-TCE sample as observed, and the
+      * same sample's no-TCE stars upside down (the false-alarm control).
+      *
+      * The whole sector instead of a sample: `n_tce` and `n_quiet` larger
+      * than the sector (e.g. 1000000); the control stays at `n_control`
+      * no-TCE stars. ⚠️ A whole sector is ~150,000 stars, ~100 CPU-hours.
+      *
+      * `set` defaults to the FFI search setting: pre-whiten every star, not
+      * only those over the red-noise gate. Held out on sector 60: 12 of 200
+      * no-TCE stars give a signal upside down (19 without it), and the same
+      * planets are found (docs/experiments.md, 2026-12-23). */
+    workflow FFISector(
+        sector: Int,
+        work_dir: String,
+        toi_url: String = "https://archive.stsci.edu/missions/tess/catalogs/toi/tois.csv",
+        toi_max_age_hours: Double = 24.0,
+        chunk_size: Int = 50,
+        width: Int = 0,
+        workers: Int = 4,
+        n_tce: Int = 200,
+        n_quiet: Int = 200,
+        n_control: Int = 200,
+        seed: Int = 1,
+        set: Json = ["prewhiten_min_red_excess=0"]
+    ) => (
+        planets: String, sample: String, control: String,
+        ffi_stars: Long, ffi_tces: Long, failed: Long
+    ) andThen {
+        tois = fw.http.Fetch(
+            url = $.toi_url, dest = $.work_dir ++ "/tois.csv", max_age_hours = $.toi_max_age_hours
+        )
+        two_min = tess.source.Targets(sector = $.sector, dest_dir = $.work_dir ++ "/lc")
+        ffi = tess.source.FFITargets(
+            sector = $.sector, dest_dir = $.work_dir ++ "/ffi", exclude_path = two_min.path
+        )
+        p = SectorRun(
+            sector = $.sector, kind = "planets", label = "ffi", work_dir = $.work_dir,
+            targets_path = ffi.path, tce_path = ffi.tce_path, toi_path = tois.path,
+            chunk_size = $.chunk_size, width = $.width, workers = $.workers, set = $.set
+        )
+        q = SectorRun(
+            sector = $.sector, kind = "sample", label = "ffi", work_dir = $.work_dir,
+            targets_path = ffi.path, tce_path = ffi.tce_path, toi_path = tois.path,
+            chunk_size = $.chunk_size, width = $.width, workers = $.workers,
+            n_tce = $.n_tce, n_quiet = $.n_quiet, seed = $.seed,
+            sample_label = "FFI sample", set = $.set
+        )
+        c = SectorRun(
+            sector = $.sector, kind = "sample", label = "ffi-inv", work_dir = $.work_dir,
+            targets_path = ffi.path, tce_path = ffi.tce_path, toi_path = tois.path,
+            chunk_size = $.chunk_size, width = $.width, workers = $.workers,
+            n_tce = 0, n_quiet = $.n_control, seed = $.seed, invert = true,
+            sample_label = "FFI upside down", set = $.set
+        )
+        yield FFISector(
+            planets = p.site_arg, sample = q.site_arg, control = c.site_arg,
+            ffi_stars = ffi.stars, ffi_tces = ffi.tces,
+            failed = p.failed + q.failed + c.failed
         )
     }
 

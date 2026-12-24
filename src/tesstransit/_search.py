@@ -176,6 +176,16 @@ class SearchConfig:
     coherent_rel_window: float = 0.005
     coherent_min_symmetry: float = 0.3
     coherent_min_amp_ratio: float = 0.5
+    # Red-noise SNR floor (0 = off). snr_threshold is on BLS's white-noise
+    # SNR; snr_red is the same dip with each event's uncertainty taken from
+    # the scatter of the flux binned to the transit duration (Pont et al.
+    # 2006). A peak whose snr_red is under min_snr_red is vetoed with reason
+    # "red_noise" and masked like a found one, so a weaker transit under it
+    # can still be reached. Measured reason (full-frame images, sector 56):
+    # 41 of 200 stars without a TCE gave an inverted signal at SDE 11, mostly
+    # 0.3-1 d boxes on red giants and A-F dwarfs with snr / snr_red ~1.5
+    # (planets ~1.2); see docs/experiments.md.
+    min_snr_red: float = 0.0
     max_vetoes: int = 5
     # Running-median width as a fraction of the period grid, so the detrended
     # SDE does not depend on how many trials the grid has (1001 of 24000).
@@ -339,7 +349,8 @@ class Veto:
     strongest_event_btjd: float  # masked before searching again
     # "without_strongest" | "without_two_strongest" (the second event is
     # masked too) | "opposite" (both-directions test; every event is masked)
-    # | "coherent" (variability veto; every event is masked).
+    # | "coherent" (variability veto; every event is masked) | "red_noise"
+    # (snr_red under min_snr_red; every event is masked).
     reason: str = "without_strongest"
     snr_without_two_strongest: float | None = None
     second_event_btjd: float | None = None
@@ -1106,6 +1117,26 @@ def search(
             for c in (centre, second):
                 if c is not None:
                     keep &= np.abs(time - c) >= cfg.mask_width_factor * dur / 2.0
+            continue
+        if cfg.min_snr_red > 0 and ev.snr_red < cfg.min_snr_red:
+            result.vetoes.append(
+                Veto(
+                    p,
+                    t0,
+                    dur * 24.0,
+                    snr,
+                    sde,
+                    ev.snr_red,
+                    ev.snr_without_strongest,
+                    float(ev.centres[ev.strongest]),
+                    reason="red_noise",
+                    snr_without_two_strongest=ev.snr_without_two_strongest,
+                )
+            )
+            if len(result.vetoes) > cfg.max_vetoes:
+                result.stop_reason = "max_vetoes"
+                return result
+            keep &= ~_in_transit(time, p, t0, cfg.mask_width_factor * dur / 2.0)
             continue
         opp_snr = opp_epoch = None
         if cfg.opposite_snr_ratio > 0 and len(ev.depths) >= cfg.opposite_min_events:

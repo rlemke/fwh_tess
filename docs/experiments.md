@@ -2972,3 +2972,103 @@ this sample and then tested on a fresh sector. (2) Stellar parameters from the
 TIC for the false-alarm stars. (3) `tess.source` facets for the FFI manifest
 and TCE table, so `SectorRun` runs a whole sector on the fleet. Runs:
 `runs/ffi-pilot-s56`, `-inv`, `-tois`; inputs in `ffi/s0056/`.
+
+## FFI false alarms: who they are, and pre-whitening every star (2026-12-23)
+
+**Who the false-alarm stars are.** TIC v8 classes for the 200 no-TCE stars of
+the sector-56 pilot (MAST `Mast.Catalogs.Filtered.Tic`). The header has no
+log g for giants, which is why 105 stars had none there.
+
+| TIC class | Upside-down signal | Periods |
+|---|---|---|
+| giant | 22 / 96 (23%, Wilson 16-32%) | mostly 0.3-1 d, a few 1.6-16 d |
+| dwarf, Teff >= 6500 K | **13 / 26 (50%, 32-68%)** | 0.25-1.4 d |
+| dwarf, Teff < 6500 K | 5 / 72 (7%, 3-15%) | 1.1, 1.1, 7.3, 12.4, 14.4 d |
+| unknown | 1 / 6 | |
+
+So the giant guess was half right. Cool dwarfs give about the 2-minute rate.
+The highest rate is on hot dwarfs, A and F stars whose pulsations (delta
+Scuti, gamma Dor) the FFI sample carries in larger numbers than the 2-minute
+one. The planet hosts in the TOI group are 17 cool dwarfs, 3 hot dwarfs and 2
+giants. The upside-down signals have snr / snr_red ~1.5 (median), against
+~1.2 for the planets: red noise from variability, not white noise.
+
+**Options tried, on the same sample (tuning, not a hold-out).** Each run is
+the 400-star sample upside down, plus the 60 TOI stars as observed.
+
+| Setting | Upside-down, no TCE | Planets in range | TOI false positives |
+|---|---|---|---|
+| none (2-minute default) | 41 / 200 (20.5%) | 23 / 28 | 22 / 29 |
+| `opposite_snr_ratio=0.7` (both directions) | 27 (13.5%) | 23 | 22 |
+| `coherent_veto_fap=1e-10` (variability veto) | 32 (16.0%) | 23 | 21 |
+| `red_noise_power=true` | 12 (6.0%) | 21 | 22 |
+| `min_snr_red=7.1` (new: red-noise SNR floor) | 15 (7.5%) | 21 | 22 |
+| `min_snr_red=8` | 10 (5.0%) | 19 | 21 |
+| `opposite_snr_ratio=0.7` + `min_snr_red=7.1` | 12 (6.0%) | 21 | 22 |
+| **`prewhiten_min_red_excess=0`** (pre-whiten every star) | **10 (5.0%)** | **23** | 21 |
+
+The red-noise settings cost the same two planets (TOI 7030.01, 2.56 d, and
+7180.01, 3.26 d), whose own events scatter more than white noise. Removing the
+pre-whitening gate costs none. The gate (pre-whiten only if the 1-hour
+binned residual scatters >= 2x white noise) was set on 2-minute data, where
+pre-whitening quiet stars lost shallow planets (TOI 396). Probably because the
+white noise at 200 s and T ~10-12 is higher, variable stars stay under the
+gate (not checked star by star): 105 of the
+400 stars were pre-whitened with it, 218 without (476 -> 1,390 terms).
+`min_snr_red` (off by default) stays in `SearchConfig` as an option.
+
+**Fixed before running the hold-out:** `--set prewhiten_min_red_excess=0`
+on the 2-minute defaults, otherwise unchanged.
+- False alarms: sector 60, seed 60, 200 TCE stars + 200 no-TCE stars, none
+  searched in sector 56 (`--holdout-of` the sector-56 runs), upside down and
+  as observed, with the setting and without it (same stars).
+- Planets: every TOI observed in sectors 57-63 on an FFI-only star, except
+  stars in the sector-56 TOI group, with the setting and without it. A TOI
+  observed in two of these sectors counts once per sector.
+- Adopt as the FFI default if (a) at most 16 of 200 no-TCE stars (8%) give a
+  signal upside down with the setting, and (b) with the setting, at most one
+  fewer planet TOI (PC/CP/APC, P <= 26 d) is found than without it.
+
+**Result (2026-12-23): passes (a) and (b), adopted as the FFI default**
+(`tess.workflows.FFISector`'s `set`; the 2-minute default is unchanged).
+
+| Sector 60 hold-out (same stars both ways) | 2-minute default | `prewhiten_min_red_excess=0` |
+|---|---|---|
+| no-TCE stars, upside-down signal | 19 / 200 (9.5%) | **12 / 200 (6.0%)**: (a) passes |
+| no-TCE stars, signal as observed | 15 / 200 | 8 / 200 |
+| SPOC FFI TCEs found (unvetted) | 139 / 259 | 119 / 259 |
+| Planet TOIs, sectors 57-63, P <= 26 d | 63 / 123 | **63 / 123**: (b) passes |
+| TOI false positives found | 98 / 130 | 87 / 130 |
+
+Things to note:
+- **Sector 60 has half sector 56's upside-down rate** with the default (9.5%
+  against 20.5%), so the size of the gain depends on the sector. A tuning
+  sample of one sector overstated it (41 -> 10 there, 19 -> 12 here).
+- **The 20 TCEs fewer are variability.** Of the 22 lost (2 gained), 21 are at
+  0.21-0.88 d and one at 1.67 d. One has a TOI, 1702.01 (0.40 d), which TFOPWG
+  has ruled a false positive. The planet TOIs swap one each way: 7336.01
+  (0.54 d) lost, 6652.01 (3.84 d) gained.
+- **Most missed TOIs are too faint for one sector.** The TOI table's SNR comes
+  from all sectors combined. Recomputed for one sector (TOI depth, our scatter,
+  points in transit), the hold-out planets are found 0/32 under SNR 7.1, 8/28
+  at 7.1-10, 31/38 at 10-20 and 24/25 above 20 (pre-whitening every star;
+  2-minute default 0/32, 9/28, 30/38, 24/25). Sector 56 had fewer faint TOIs,
+  hence its 23/28: 22/24 above SNR 10. Above SNR 10 the hold-out gives
+  **55 / 63 (87%)**. The most significant miss, TOI 7337.01 (4.26 d, 5.1 h,
+  expected SNR 38 in sector 57), is missed both ways: its star was
+  pre-whitened with 10 terms and a 0.5 d spline, which is the next thing to
+  look at.
+- A TOI observed in two of sectors 57-63 counts in each, so the 123 are 96
+  distinct TOIs.
+
+Runs: `runs/ffi-tune-*` (sector 56 tuning), `runs/ffi-ho60-{base,pw0}[-inv]`,
+`runs/ffi-ho-tois-s{57..63}-{base,pw0}`; FFI manifests and TCE tables in
+`ffi/s00{56..63}/`.
+
+**Workflow.** `tess.source.FFITargets` lists the FFI light curves of a sector,
+leaving out the 2-minute stars, and writes the FFI TCE table.
+`tess.workflows.FFISector` runs the planet TOIs, a TCE / no-TCE sample and an
+upside-down control on them through `SectorRun`, so the fleet runs it like any
+other sector. A whole sector is `n_tce` and `n_quiet` larger than the
+sector. Checked on sector 60 through the real handlers with 10 + 10 stars and
+a 10-star control (36 s locally). Not yet run on the fleet.

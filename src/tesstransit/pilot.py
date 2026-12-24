@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         f"sample: {len(tce_stars)} TCE stars + {len(quiet)} quiet; "
-        f"{len(unobserved)} TCE stars have no 2-min light curve in the bucket",
+        f"{len(unobserved)} TCE stars have no light curve in the manifest",
         file=sys.stderr,
     )
 

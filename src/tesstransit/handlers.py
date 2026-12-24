@@ -191,6 +191,13 @@ def _manifests(lc_dir: str, sectors: list[int], into: Path) -> Path:
     return into
 
 
+def _count(params: dict[str, Any], key: str, default: int) -> int:
+    # Not `int(params.get(key) or default)`: 0 is a real count (a no-TCE-only
+    # control has n_tce = 0), and `or` turned it into the default.
+    v = params.get(key)
+    return default if v is None or v == "" else int(v)
+
+
 def _run_dir(work_dir: str, sector: int, kind: str, label: str) -> str:
     return _join(work_dir, f"s{sector}-{kind}" + (f"-{label}" if label else ""))
 
@@ -261,6 +268,84 @@ def handle_targets(params: dict[str, Any]) -> dict[str, Any]:
     return {"path": dest, "stars": len(targets)}
 
 
+def handle_ffi_targets(params: dict[str, Any]) -> dict[str, Any]:
+    """A sector's TESS-SPOC full-frame-image stars and SPOC's FFI TCEs.
+
+    Writes ``manifest-sNNNN.json`` (FFI light curves of stars WITHOUT a
+    2-minute one when ``exclude_path`` names the 2-minute manifest) and
+    ``sNNNN_ffi_tcestats.csv`` (read from the per-star DV XML reports, since
+    SPOC publishes no FFI TCE table) into ``dest_dir``. Listed once, then kept.
+
+    ⚠️ ``dest_dir`` must not be where the 2-minute manifests live: both use
+    the same file name, and a search reads whichever it finds.
+    ⚠️ A DV report that cannot be read fails the step rather than writing a
+    TCE table with stars missing from it.
+    """
+    from . import ffi
+
+    say = _say(params)
+    sector = int(params["sector"])
+    dest_dir = str(params["dest_dir"])
+    exclude_path = str(params.get("exclude_path") or "")
+    dest = _join(dest_dir, _manifest_name(sector))
+    tce_dest = _join(dest_dir, f"s{sector:04d}_ffi_tcestats.csv")
+    summary_path = _join(dest_dir, f"ffi-s{sector:04d}-summary.json")
+    if exclude_path and exclude_path == dest:
+        raise ValueError("exclude_path is the FFI manifest itself")
+    if sector < 36:
+        say(f"sector {sector}: SPOC ran no FFI planet search before sector 36; "
+            "the TCE table will be empty", level="warning")  # fmt: skip
+    if not (_exists(dest) and _exists(tce_dest) and _exists(summary_path)):
+
+        def build() -> tuple[
+            dict[int, str], dict[int, str], list[dict[str, Any]], dict[int, str]
+        ]:
+            client = lc.s3_client()
+            lcs, dvr = ffi.list_sector(client, sector)
+            rows, failed = ffi.fetch_tces(client, dvr, sector, 32)
+            return lcs, dvr, rows, failed
+
+        t0 = time.time()
+        lcs, dvr, rows, failed = _beating(params, build, f"FFI listing s{sector}")
+        if failed:
+            first = next(iter(failed.items()))
+            raise RuntimeError(
+                f"sector {sector}: {len(failed)} DV report(s) unreadable, e.g. TIC "
+                f"{first[0]}: {first[1]}"
+            )
+        excluded: set[int] = set()
+        if exclude_path:
+            excluded = set(mf.parse(_read(exclude_path), sector, exclude_path))
+        keep = {t: k for t, k in lcs.items() if t not in excluded}
+        in_keep = sum(r["ticid"] in keep for r in rows)
+        note = (
+            f"{len(rows)} TCEs on {len(dvr)} stars; {in_keep} on stars in the manifest"
+        )
+        _write(tce_dest, ffi.tce_csv(rows, sector, note))
+        _write(dest, mf.dumps(sector, keep))
+        _write(summary_path, json.dumps({
+            "sector": sector,
+            "ffi_light_curves": len(lcs),
+            "with_2min_light_curve": len(set(lcs) & excluded),
+            "in_manifest": len(keep),
+            "stars_with_tce": len(dvr),
+            "tces": len(rows),
+            "tces_in_manifest": in_keep,
+            "exclude_path": exclude_path,
+            "seconds": round(time.time() - t0),
+        }, indent=2))  # fmt: skip
+        say(f"sector {sector}: {len(keep):,} FFI stars, {in_keep} TCEs on them "
+            f"({time.time() - t0:.0f}s)")  # fmt: skip
+    summary = json.loads(_read(summary_path))
+    return {
+        "path": dest,
+        "tce_path": tce_dest,
+        "summary_path": summary_path,
+        "stars": int(summary["in_manifest"]),
+        "tces": int(summary["tces_in_manifest"]),
+    }
+
+
 # ---------------------------------------------------------------------------
 # plan -> search -> match
 # ---------------------------------------------------------------------------
@@ -305,14 +390,14 @@ def handle_plan(params: dict[str, Any]) -> dict[str, Any]:
             ]
             exclude = pilot.stars_of(held)
         tce_stars, quiet, unobserved = pilot.select_sample(
-            tces, targets, int(params.get("n_tce") or 60), int(params.get("n_quiet") or 40),
+            tces, targets, _count(params, "n_tce", 60), _count(params, "n_quiet", 40),
             int(params.get("seed") or 1), exclude,
         )  # fmt: skip
         jobs = [
             {"tic_id": t, "key": targets[t], "forced": []} for t in tce_stars + quiet
         ]
         say(f"sector {sector}: {len(tce_stars)} TCE stars + {len(quiet)} no-TCE; "
-            f"{len(unobserved)} TCE stars without a 2-min light curve")  # fmt: skip
+            f"{len(unobserved)} TCE stars with no light curve in the manifest")  # fmt: skip
     else:
         raise ValueError(f"kind must be 'planets' or 'sample', got {kind!r}")
 
@@ -416,8 +501,8 @@ def handle_match_sector(params: dict[str, Any]) -> dict[str, Any]:
             main = planets.main
         elif kind == "sample":
             main = pilot.main
-            argv += ["--n-tce", str(int(params.get("n_tce") or 60)),
-                     "--n-quiet", str(int(params.get("n_quiet") or 40)),
+            argv += ["--n-tce", str(_count(params, "n_tce", 60)),
+                     "--n-quiet", str(_count(params, "n_quiet", 40)),
                      "--seed", str(int(params.get("seed") or 1))]  # fmt: skip
             if params.get("invert"):
                 argv.append("--invert")
@@ -966,6 +1051,7 @@ def handle_timing(params: dict[str, Any]) -> dict[str, Any]:
 _DISPATCH: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "tess.source.TCETable": handle_tce_table,
     "tess.source.Targets": handle_targets,
+    "tess.source.FFITargets": handle_ffi_targets,
     "tess.Plan": handle_plan,
     "tess.SearchChunk": handle_search_chunk,
     "tess.MatchSector": handle_match_sector,

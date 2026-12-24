@@ -355,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     tois = [t for ts in by_star.values() for t in ts]
     print(
         f"{len(all_tois)} TOIs list sector {args.sector}; {len(tois)} on {len(by_star)} "
-        f"stars with a 2-min light curve",
+        f"stars with a light curve in the manifest",
         file=sys.stderr,
     )
 

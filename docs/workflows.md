@@ -12,6 +12,7 @@ uploads what it wrote. Paths may be local or `s3://`.
 | `pilot` | a sector's TCE/no-TCE sample: search, match against the TCEs | `tess.Plan` → `tess.SearchChunk` → `tess.MatchSector` | `tess.workflows.SectorRun(kind = "sample")` |
 | `pilot --invert` | the false-alarm control: the sample searched upside down | the same, `invert = true` | `SectorRun(kind = "sample", invert = true)`; every sector: `FalseAlarms` |
 | `planets` | every TOI star of a sector, each ephemeris forced on our flux | the same, `kind = "planets"` | `SectorRun(kind = "planets")` |
+| `ffi`, then `pilot` / `planets` on its manifest | full-frame-image stars with no 2-minute light curve: planet TOIs, a sample, an upside-down control | `tess.source.FFITargets` → three `SectorRun`s | `FFISector` (`set` defaults to pre-whitening every star) |
 | `pilot`/`planets` over many sectors | both kinds for each sector | `tess.source.TCETable`, `tess.source.Targets` + the above | `SearchSectors` |
 | `--set FIELD=VALUE`, `--no-prewhiten` | SearchConfig overrides | `set`, `prewhiten` on `SectorRun` / `SearchChunk` / `MatchSector` | (any of the above) |
 | `inject` | injection-recovery in the no-TCE stars of a sample run | `tess.check.Inject` | `Completeness` |
