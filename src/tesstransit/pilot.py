@@ -171,16 +171,27 @@ def select_sample(
 
 
 def parse_tois(text: str) -> dict[int, list[dict[str, Any]]]:
+    """TOIs by TIC from either layout: MAST's TOI release table or ExoFOP's
+    ``download_toi.php`` (which also names the detecting pipeline, e.g. QLP or
+    SPOC FFI, in ``Detection``). ExoFOP's disposition is TFOPWG's when set,
+    else the TESS project's."""
     lines = (ln for ln in io.StringIO(text) if not ln.startswith("#"))
     out: dict[int, list[dict[str, Any]]] = {}
     for row in csv.DictReader(lines):
-        period = row.get("Orbital Period (days) Value", "").strip()
-        out.setdefault(int(row["TIC"]), []).append(
+
+        def col(*names: str, r: dict[str, str] = row) -> str:
+            return next(((r[n] or "").strip() for n in names if n in r), "")
+
+        period = col("Orbital Period (days) Value", "Period (days)")
+        out.setdefault(int(col("TIC", "TIC ID")), []).append(
             {
-                "toi": row["Full TOI ID"],
-                "disposition": row["TOI Disposition"],
+                "toi": col("Full TOI ID", "TOI"),
+                "disposition": col("TOI Disposition")
+                or col("TFOPWG Disposition")
+                or col("TESS Disposition"),
                 "period_days": float(period) if period else None,
-                "comment": row.get("Public Comment", ""),
+                "comment": col("Public Comment", "Comments"),
+                "detection": col("Detection"),
             }
         )
     return out

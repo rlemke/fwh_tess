@@ -2901,3 +2901,74 @@ TFOP already sees it. The note moved to section B of the draft (v3).
 
 ⚠️ Check ExoFOP's user-uploaded entries, AND the TFOP time series with their
 notes, before calling a period or a timing result new.
+
+
+## Full-frame-image pilot, sector 56 (2026-12-23)
+
+**Why.** Every star searched so far had a 2-minute light curve: about 13,000
+to 20,000 per sector. SPOC also makes light curves from the full-frame
+images (FFIs) for up to 160,000 stars per sector (TESS-SPOC; every 2-minute
+target, plus H <= 10, d < 100 pc, T <= 13.5). Automated searches of these
+FFI light curves are a normal route to community TOIs on ExoFOP (RAVEN,
+ExoMiner++), so results here have a channel that welcomes algorithmic work.
+
+**Data.** `tesstransit.ffi` lists `s3://stpubdata/mast/hlsp/tess-spoc/`
+(sectors 1-81 in the bucket at the time of writing). The light curves have
+the 2-minute columns, so loader, search and matcher are unchanged. Sector 56
+(the first at 200-s cadence): **159,995** FFI light curves, of which
+**146,999** are on stars with NO 2-minute light curve. The listing takes 71 s.
+
+**Reference.** SPOC searches FFI light curves from sector 36 on, but
+publishes no TCE table. The TCEs are only in each star's DV results XML, so
+`ffi` converts those into the `*_dvr-tcestats.csv` columns. Checked on 58
+TCEs from 40 sector-56 **2-minute** stars, against SPOC's published table:
+identical for the 49 converged fits. For the 9 unconverged fits SPOC uses the
+search epoch, trial pulse and SNR -1, and so does `ffi` (epochs differ only by
+the table's rounding to 0.01 d). Sector 56 FFI: 6,311 TCEs on 4,608 stars,
+**4,842** of them on FFI-only stars. The DV XMLs take 94 s in total.
+
+**Pilot** (`pilot` unchanged, run on the FFI-only manifest, seed 56, the
+2-minute configuration with nothing tuned): 200 TCE stars at evenly spaced
+SNR plus 200 stars with no TCE, as observed and upside down. Then every TOI
+observed in S56 on an FFI-only star (61 TOIs on 60 stars: 32 PC/CP/APC, 29
+FP), written as a TCE table and scored the same way. Median 2.6 s per star.
+400 stars take 82 s on 14 local workers.
+
+| | Found |
+|---|---|
+| SPOC FFI TCEs (unvetted) | 146 / 270 (54%). SNR > 50: 52/56. 25-50: 24/37. 15-25: 26/52. 10-15: 21/62. < 10: 9/43 |
+| TOIs, planets (PC/CP/APC) | 23 / 32. The 4 TOIs at P > 26 d are outside a one-sector grid, so **23 / 28 (82%) in range** |
+| TOIs, false positives | 22 / 29 |
+| Upside down, stars with no TCE | **41 / 200 (20.5%)**, against ~5% for 2-minute data |
+
+So the 2-minute configuration does not carry over. The false alarms come
+first. A threshold sweep on THIS sample (not a hold-out):
+
+| SDE >= | Upside-down false alarms | Planets in range | FFI TCEs |
+|---|---|---|---|
+| 11 (2-min default) | 20.5% | 23/28 | 146 |
+| 15 | 12.0% | 22/28 | 143 |
+| 18 | 7.0% | 21/28 | 142 |
+| 20 | 5.5% | 20/28 | 142 |
+
+The false alarms do not track faintness: 26% of T < 11 stars at SDE 11,
+against 9% at T 11-12.5. 105 of the 200 stars have no log g in the header,
+and they carry 25 of the 41. Most upside-down signals are at P < 1 d. This
+fits bright, variable stars that the H <= 10 rule brings in (many likely
+giants), not photon noise. It is suggestive only until log g comes from the
+TIC.
+
+⚠️ The TOI SNRs are those of the TOI (often several sectors), not of S56
+alone, so some of the 5 in-range misses (SNR 9-19) may be under threshold in
+one sector. ⚠️ Only 4 of the 200 TCE stars carry a TOI: most FFI TCEs are not
+planets, so the 54% is not a planet recovery rate.
+
+**Scale.** A whole sector of FFI-only stars is 147,000 x 2.6 s = about 106
+CPU-hours. Sectors 56-81 at 200 s are about 2,800 CPU-hours, against about
+1 CPU-hour for this pilot. That is fleet work, which the workflows do.
+
+**Next.** (1) A variability veto or threshold for the FFI population, set on
+this sample and then tested on a fresh sector. (2) Stellar parameters from the
+TIC for the false-alarm stars. (3) `tess.source` facets for the FFI manifest
+and TCE table, so `SectorRun` runs a whole sector on the fleet. Runs:
+`runs/ffi-pilot-s56`, `-inv`, `-tois`; inputs in `ffi/s0056/`.
