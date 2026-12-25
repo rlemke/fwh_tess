@@ -276,6 +276,51 @@ namespace tess.check {
         with Effect(kind = "external") with Cost(tier = "expensive") with Timeout(minutes = 480)
 }
 
+namespace tess.cut {
+
+    /** Each star's strongest unclaimed signal (`unclaimed.py --csv`, tiers A
+      * and B) at `min_sde`, cut into chunks under `<work_dir>/<label>`.
+      * `run_dir` is the run the signals came from: its summary.json gives
+      * the search setting every later search repeats. */
+    event facet Plan(
+        unclaimed_path: String,
+        run_dir: String,
+        sector: Int,
+        work_dir: String,
+        label: String = "cut",
+        min_sde: Double = 30.0,
+        chunk_size: Int = 10
+    ) => (plan_path: String, chunks: Json, stars: Long, run_dir: String)
+        with Effect(kind = "io") with Cost(tier = "free")
+
+    /** The light-curve tests of the cut for one chunk (`cut check`): shape
+      * tests and an upside-down search in the signal's sector, and a search
+      * of every sector from `sectors_from` to `sectors_to` the star has a
+      * light curve in (`source` "ffi" or "spoc"). A star that fails is
+      * recorded, never dropped.
+      *
+      * ⚠️ About a minute of one core per star with every other sector, so
+      * `workers` processes, a CPU floor of one per worker, and heartbeats. */
+    event facet CheckChunk(
+        chunk_path: String,
+        sectors_from: Int = 36,
+        sectors_to: Int = 81,
+        source: String = "ffi",
+        workers: Int = 4
+    ) => (checks_path: String, checked: Long, failed: Long)
+        with Effect(kind = "external") with Cost(tier = "expensive")
+        with Timeout(minutes = 240) with Requires(cpus = "$.workers")
+
+    /** Gather the checks, add the TIC and Gaia DR3 (`gaiabin`), and apply the
+      * cut (`cut funnel`): cut.csv (every star and the step it failed),
+      * cut.json (stars left after each step) and checks.jsonl.
+      *
+      * ⚠️ Refuses a star checked twice and a planned star with no check. */
+    event facet Funnel(plan_path: String, checks_paths: Json) => (
+        csv_path: String, json_path: String, survivors: Json, checked: Long, not_checked: Long
+    ) with Effect(kind = "external") with Cost(tier = "free") with Timeout(minutes = 60)
+}
+
 namespace tess.workflows {
 
     /** Search every chunk of a plan, `width` at a time (0 = unbounded). */
@@ -717,6 +762,58 @@ namespace tess.workflows {
             lc_dir = $.work_dir ++ "/lc", out_dir = $.out_dir
         )
         yield BuildPage(page_path = site.page_path, output_dir = site.output_dir, bytes = site.bytes)
+    }
+
+    /** Check every chunk of a cut, `width` at a time (0 = unbounded). */
+    facet CutCheckEach(
+        chunks: Json, sectors_from: Int, sectors_to: Int, source: String, workers: Int, width: Int
+    ) => (checks: [String])
+        andThen foreach c in $.chunks limit $.width {
+            one = tess.cut.CheckChunk(
+                chunk_path = $.c, sectors_from = $.sectors_from, sectors_to = $.sectors_to,
+                source = $.source, workers = $.workers
+            )
+            yield CutCheckEach(checks += one.checks_path)
+        }
+
+    /** The stricter cut (`cut.py`) on a sector's unclaimed signals: SDE,
+      * the star's own upside-down search, shape tests, brightening at phase
+      * 0.5, Gaia DR3 known binaries, radius, and a repeat in another sector.
+      * `unclaimed_path` is `unclaimed.py`'s CSV for the run in `run_dir`.
+      * Writes `<work_dir>/<label>/cut.csv` with every star and the step it
+      * failed; `survivors` passed them all.
+      *
+      * ⚠️ A survivor is not a planet candidate until its pixels are checked
+      * (`pixels`): on sector 60 the one survivor's dip may be a neighbour's. */
+    workflow CutSignals(
+        unclaimed_path: String,
+        run_dir: String,
+        sector: Int,
+        work_dir: String,
+        label: String = "cut",
+        min_sde: Double = 30.0,
+        chunk_size: Int = 10,
+        sectors_from: Int = 36,
+        sectors_to: Int = 81,
+        source: String = "ffi",
+        workers: Int = 4,
+        width: Int = 0
+    ) => (csv_path: String, json_path: String, survivors: Json, stars: Long,
+          checked: Long, not_checked: Long) andThen {
+        plan = tess.cut.Plan(
+            unclaimed_path = $.unclaimed_path, run_dir = $.run_dir, sector = $.sector,
+            work_dir = $.work_dir, label = $.label, min_sde = $.min_sde,
+            chunk_size = $.chunk_size
+        )
+        each = CutCheckEach(
+            chunks = plan.chunks, sectors_from = $.sectors_from, sectors_to = $.sectors_to,
+            source = $.source, workers = $.workers, width = $.width
+        )
+        f = tess.cut.Funnel(plan_path = plan.plan_path, checks_paths = each.checks)
+        yield CutSignals(
+            csv_path = f.csv_path, json_path = f.json_path, survivors = f.survivors,
+            stars = plan.stars, checked = f.checked, not_checked = f.not_checked
+        )
     }
 
 }

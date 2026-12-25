@@ -20,6 +20,11 @@ them: ``tess.check.Inject`` (injection-recovery, ``inject.py``),
 (transit timing, ``ttv.py``). Each localizes its inputs, runs the CLI's
 ``main`` and uploads what it wrote, so the files are the CLI's own.
 
+The stricter cut (``tesstransit.cut``) on a sector's unclaimed signals:
+``tess.cut.Plan`` (each star's strongest signal, in chunks),
+``tess.cut.CheckChunk`` (the light-curve tests, per chunk) and
+``tess.cut.Funnel`` (TIC, Gaia DR3 and the cut, one CSV row per star).
+
 The stitched search (``tesstransit.multisector``) has the same shape:
 ``tess.source.StitchTCETable`` (SPOC's multi-sector table), ``tess.stitch.Plan``
 (eligible stars, the sample, chunks), ``tess.stitch.SearchChunk`` (each star
@@ -1045,6 +1050,170 @@ def handle_timing(params: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# the stricter cut on unclaimed signals: plan -> check each chunk -> funnel
+# ---------------------------------------------------------------------------
+
+
+def handle_cut_plan(params: dict[str, Any]) -> dict[str, Any]:
+    """Each star's strongest unclaimed signal at `min_sde`, in chunks."""
+    from . import cut
+
+    say = _say(params)
+    label = str(params.get("label") or "cut")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", label):
+        raise ValueError(f"label must be a plain name, got {label!r}")
+    size = int(params.get("chunk_size") or 10)
+    if size < 1:
+        raise ValueError("chunk_size must be at least 1")
+    min_sde = float(params.get("min_sde") or 30.0)
+    src_run = str(params["run_dir"])
+    cfgd = cut.config_of_summary(json.loads(_read(_join(src_run, "summary.json"))))
+    out = _join(str(params["work_dir"]), label)
+    with _scratch() as tmp:
+        best = cut.strongest(_pull(str(params["unclaimed_path"]), tmp), min_sde)
+    tics = sorted(best)
+    chunks = []
+    for i in range(0, len(tics), size):
+        path = _join(out, "chunks", f"c{i // size:04d}.json")
+        _write(
+            path,
+            json.dumps(
+                {"stars": [{"tic_id": t, "sig": best[t]} for t in tics[i : i + size]]}
+            ),
+        )
+        chunks.append(path)
+    plan = {
+        "sector": int(params["sector"]),
+        "min_sde": min_sde,
+        "source_run": src_run,
+        "unclaimed_path": str(params["unclaimed_path"]),
+        "config": cfgd,
+        "stars": tics,
+    }
+    plan_path = _join(out, "plan.json")
+    _write(plan_path, json.dumps(plan))
+    say(f"{len(tics)} stars at SDE >= {min_sde:g} in {len(chunks)} chunks")
+    return {
+        "plan_path": plan_path,
+        "chunks": chunks,
+        "stars": len(tics),
+        "run_dir": out,
+    }
+
+
+def handle_cut_check_chunk(params: dict[str, Any]) -> dict[str, Any]:
+    """`cut check` over one chunk: shape tests, the upside-down search and
+    every other sector, per star. About a minute per star, so it heartbeats."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+
+    from . import cut
+
+    say = _say(params)
+    ctx = _ctx(params)
+    chunk_path = str(params["chunk_path"])
+    out = chunk_path.split("/chunks/")[0]
+    plan = json.loads(_read(_join(out, "plan.json")))
+    stars = json.loads(_read(chunk_path))["stars"]
+    lo, hi = int(params.get("sectors_from") or 36), int(params.get("sectors_to") or 81)
+    source = str(params.get("source") or "ffi")
+    if source not in ("ffi", "spoc"):
+        raise ValueError(f"source is ffi or spoc, got {source!r}")
+    workers = max(1, int(params.get("workers") or 4))
+    t0 = time.time()
+    recs: list[dict[str, Any]] = []
+
+    def args(s: dict[str, Any], tmp: Path) -> tuple[Any, ...]:
+        return (int(s["tic_id"]), s["sig"], plan["config"], plan["sector"],
+                range(lo, hi + 1), str(tmp), source)  # fmt: skip
+
+    def beat() -> None:
+        if ctx is not None:
+            ctx.raise_if_cancelled()
+            ctx.heartbeat(progress_message=f"{len(recs)}/{len(stars)} stars")
+
+    with _scratch() as tmp:
+        if workers <= 1:  # in this process: one star at a time (and testable)
+            for s in stars:
+                recs.append(cut.check_star(*args(s, tmp)))
+                beat()
+        else:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                pending = {pool.submit(cut.check_star, *args(s, tmp)) for s in stars}
+                try:
+                    while pending:
+                        done, pending = wait(
+                            pending, timeout=60, return_when=FIRST_COMPLETED
+                        )
+                        recs.extend(f.result() for f in done)
+                        beat()
+                except BaseException:
+                    for f in pending:
+                        f.cancel()
+                    raise
+    recs.sort(key=lambda r: r["tic_id"])
+    dest = chunk_path.replace("/chunks/", "/checks/").removesuffix(".json") + ".jsonl"
+    _write(dest, "".join(json.dumps(r, default=float) + "\n" for r in recs))
+    failed = [r for r in recs if not r["ok"]]
+    for r in failed:
+        say(f"TIC {r['tic_id']} not checked: {r['error']}", level="warning")
+    say(f"{len(recs)} stars in {time.time() - t0:.0f}s, {len(failed)} not checked")
+    return {
+        "checks_path": dest,
+        "checked": len(recs) - len(failed),
+        "failed": len(failed),
+    }
+
+
+def handle_cut_funnel(params: dict[str, Any]) -> dict[str, Any]:
+    """Gather the chunks' checks, add the TIC and Gaia, and apply the cut.
+
+    ⚠️ Refuses a star checked twice and a planned star with no check."""
+    from . import cut
+
+    say = _say(params)
+    plan_path = str(params["plan_path"])
+    out = plan_path.rsplit("/", 1)[0]
+    plan = json.loads(_read(plan_path))
+    checks: list[dict[str, Any]] = []
+    for p in params["checks_paths"]:
+        checks.extend(
+            json.loads(line) for line in _read(str(p)).splitlines() if line.strip()
+        )
+    seen = [c["tic_id"] for c in checks]
+    dup = sorted({t for t in seen if seen.count(t) > 1})
+    if dup:
+        raise ValueError(f"stars checked twice: {dup[:10]}")
+    missing = sorted(set(plan["stars"]) - set(seen))
+    if missing:
+        raise ValueError(
+            f"{len(missing)} planned stars have no check, e.g. {missing[:10]}"
+        )
+    counts, rows = cut.run_funnel(checks, float(plan["min_sde"]))
+    _write(
+        _join(out, "checks.jsonl"),
+        "".join(
+            json.dumps(c) + "\n" for c in sorted(checks, key=lambda c: c["tic_id"])
+        ),
+    )
+    csv_path, json_path = _join(out, "cut.csv"), _join(out, "cut.json")
+    _write(csv_path, cut.csv_text(rows))
+    _write(
+        json_path,
+        json.dumps({"min_sde": plan["min_sde"], "steps": counts}, indent=1) + "\n",
+    )
+    for s in counts:
+        say(f"{s['step']}: {s['stars']}")
+    surv = [r["tic"] for r in rows if r["cut_at"] is None]
+    return {
+        "csv_path": csv_path,
+        "json_path": json_path,
+        "survivors": surv,
+        "checked": counts[0]["stars"],
+        "not_checked": counts[0]["not_checked"],
+    }
+
+
+# ---------------------------------------------------------------------------
 # registration
 # ---------------------------------------------------------------------------
 
@@ -1063,6 +1232,9 @@ _DISPATCH: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "tess.check.Inject": handle_inject,
     "tess.check.Vet": handle_vet,
     "tess.check.Timing": handle_timing,
+    "tess.cut.Plan": handle_cut_plan,
+    "tess.cut.CheckChunk": handle_cut_check_chunk,
+    "tess.cut.Funnel": handle_cut_funnel,
 }
 
 

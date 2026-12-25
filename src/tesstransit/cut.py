@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import math
 import urllib.parse
@@ -199,6 +200,14 @@ def strongest(unclaimed_csv: Path, min_sde: float) -> dict[int, dict[str, Any]]:
     return best
 
 
+def config_of_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """The run's search setting from its summary.json: the same as each
+    result's (checked on the sector-60 FFI run), without reading 300 MB."""
+    if "search_config" not in summary:
+        raise ValueError("summary.json has no search_config")
+    return summary["search_config"]
+
+
 def search_config(results: Path) -> dict[str, Any]:
     """The run's own search setting, from its first good result."""
     with results.open() as fh:
@@ -298,11 +307,12 @@ GAIA_STEP = 4  # index in steps(): Gaia is asked only about stars that reach it
 def funnel(
     rows: list[dict[str, Any]],
     min_sde: float,
-    gaia: Callable[[list[tuple[int, float]]], list[dict[str, Any]]] = gaiabin.run,
+    gaia: Callable[[list[tuple[int, float]]], list[dict[str, Any]]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Apply the cut. Returns the count after each step and every row, with
     `cut_at` the step it failed (None for a survivor). Stars whose light
     curve could not be checked are counted apart, never silently dropped."""
+    gaia = gaia or gaiabin.run
     live = [r for r in rows if r["ok"]]
     for r in rows:
         if not r["ok"]:
@@ -334,6 +344,24 @@ COLS = [
     "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "cr",
     "inv", "oe", "shape", "gaia", "gaia_evidence", "n_other", "n_hit", "hit", "cut_at",
 ]  # fmt: skip
+
+
+def run_funnel(
+    checks: list[dict[str, Any]], min_sde: float
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """`check` records -> TIC lookup -> the cut."""
+    tic = tic_rows(sorted({c["tic_id"] for c in checks}))
+    return funnel([row(c, tic.get(c["tic_id"])) for c in checks], min_sde)
+
+
+def csv_text(rows: list[dict[str, Any]]) -> str:
+    """Every star, survivors first, then by SDE."""
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=COLS, extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    for r in sorted(rows, key=lambda r: (r["cut_at"] is not None, -r["sde"])):
+        w.writerow(r)
+    return buf.getvalue()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -390,16 +418,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     checks = [json.loads(line) for line in a.checks.open()]
-    tic = tic_rows(sorted({c["tic_id"] for c in checks}))
-    counts, rows = funnel([row(c, tic.get(c["tic_id"])) for c in checks], a.min_sde)
+    counts, rows = run_funnel(checks, a.min_sde)
     a.json.write_text(
         json.dumps({"min_sde": a.min_sde, "steps": counts}, indent=1) + "\n"
     )
-    with a.csv.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=COLS, extrasaction="ignore")
-        w.writeheader()
-        for r in sorted(rows, key=lambda r: (r["cut_at"] is not None, -r["sde"])):
-            w.writerow(r)
+    a.csv.write_text(csv_text(rows))
     for s in counts:
         print(f"{s['step']:<52} {s['stars']:>5}")
     for r in rows:

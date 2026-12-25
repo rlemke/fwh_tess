@@ -17,6 +17,7 @@ uploads what it wrote. Paths may be local or `s3://`.
 | `--set FIELD=VALUE`, `--no-prewhiten` | SearchConfig overrides | `set`, `prewhiten` on `SectorRun` / `SearchChunk` / `MatchSector` | (any of the above) |
 | `inject` | injection-recovery in the no-TCE stars of a sample run | `tess.check.Inject` | `Completeness` |
 | `vet` | odd/even, secondary eclipse and V-shape tests | `tess.check.Vet` | `VetPlanets` |
+| `cut check`, then `cut funnel` | the stricter cut on a run's unclaimed signals (`unclaimed.py --csv`): upside down, shape, phase 0.5, Gaia DR3 known binaries, radius, repeat in another sector | `tess.cut.Plan` → `tess.cut.CheckChunk` → `tess.cut.Funnel` | `CutSignals` |
 | `ttv` | each transit timed on the stitched light curve, O − C | `tess.check.Timing` | `TimeTOIs` |
 | `multisector` (and `--invert`, `--sample-of`, `--holdout-of`) | a stitched sample, as observed and upside down | `tess.source.StitchTCETable`, `tess.stitch.Plan` → `tess.stitch.SearchChunk` → 2 × `tess.stitch.Match` | `StitchedSample` |
 | `site` | the results page over finished runs | `tess.BuildSite` | `BuildPage` (finished runs); `BuildResults` (searches first) |
