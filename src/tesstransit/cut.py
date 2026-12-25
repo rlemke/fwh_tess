@@ -41,8 +41,6 @@ import csv
 import io
 import json
 import math
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, fields, replace
@@ -222,19 +220,8 @@ def search_config(results: Path) -> dict[str, Any]:
 
 
 def tic_rows(tics: list[int]) -> dict[int, dict[str, Any]]:
-    req = {
-        "service": "Mast.Catalogs.Filtered.Tic",
-        "format": "json",
-        "pagesize": 5000,
-        "params": {
-            "columns": "ID,ra,dec,Tmag,Teff,logg,rad,contratio",
-            "filters": [{"paramName": "ID", "values": [str(t) for t in tics]}],
-        },
-    }
-    body = urllib.parse.urlencode({"request": json.dumps(req)}).encode()
-    r = urllib.request.Request(gaiabin.MAST, data=body, headers=gaiabin.UA)
-    with urllib.request.urlopen(r, timeout=300) as fh:
-        return {int(x["ID"]): x for x in json.loads(fh.read())["data"]}
+    rows = gaiabin.mast_tic(tics, "ID,ra,dec,Tmag,Teff,logg,rad,contratio")
+    return {int(x["ID"]): x for x in rows}
 
 
 def radius_rj(

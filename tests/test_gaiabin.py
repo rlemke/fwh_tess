@@ -118,6 +118,26 @@ def test_a_dr2_id_that_changed_is_followed_to_dr3(monkeypatch):
     assert calls == [[20], [30]]
 
 
+def test_mast_asks_again_while_the_query_is_executing(monkeypatch):
+    answers = iter([
+        '{"status": "EXECUTING", "msg": ""}',
+        '{"status": "COMPLETE", "data": [{"ID": 7, "GAIA": "20"}]}',
+    ])  # fmt: skip
+    monkeypatch.setattr(gb, "_post", lambda url, data: next(answers))
+    monkeypatch.setattr(gb.time, "sleep", lambda s: None)
+    assert gb.gaia_ids([7]) == {7: 20}
+
+
+def test_a_mast_error_is_raised_with_its_message(monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(
+        gb, "_post", lambda url, data: '{"status": "ERROR", "msg": "bad column"}'
+    )
+    with pytest.raises(RuntimeError, match="bad column"):
+        gb.gaia_ids([7])
+
+
 def test_dr3_ids_takes_the_closest_match(monkeypatch):
     rows = [
         {"dr2_source_id": "20", "dr3_source_id": "31", "angular_distance": "0.9", "magnitude_difference": "0.0"},

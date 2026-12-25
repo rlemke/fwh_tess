@@ -57,6 +57,14 @@ stitched year.
 | injection-recovery, sector 1 sample (2 per star) | `inject --per-star 2` | `Completeness(per_star = 2)` | `injections.jsonl` identical except timings, `injections.csv` identical (80 injections, 52 found) |
 | the published page (sectors 1-55, 4 stitched, 3 two-year samples) | `site` (the 2026-11-16 build) | `BuildPage` | 6,804,839 bytes both; identical except the snapshot date |
 
+`CutSignals` on the fleet against `cut check` + `cut funnel` on one host
+(sector-60 FFI run, 206 stars at SDE ≥ 30, 2026-12-25; 26 chunks over 5 hosts,
+24 min): the count after every step and every star's `cut_at` are identical,
+and so is the one survivor. The check records are not byte-identical:
+searches on other CPUs differ in the last digits (largest relative difference
+0.27%, a period in a secondary match), and one star's sector-55 search returned
+one matching signal instead of two, which counts as the same repeat.
+
 Earlier: `BuildResults` over sectors 1-13 reproduced 25 of 26 CLI runs byte
 for byte (2026-11-06); the 26th differed only in an error message carrying a
 scratch path, since fixed. The stitched search has run only as FFL on the

@@ -142,18 +142,50 @@ def tap(query: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text)))
 
 
+MAST_BATCH = 500
+
+
+def mast_tic(tics: list[int], columns: str, tries: int = 12) -> list[dict[str, Any]]:
+    """TIC rows for these ids from MAST, MAST_BATCH ids per request.
+
+    MAST answers a request it has not finished with `status: EXECUTING` and
+    no `data`; the client asks again. Read as a finished answer, that is a
+    KeyError on 'data' (it failed the first fleet run's Funnel, 2026-12-25)."""
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(tics), MAST_BATCH):
+        req = {
+            "service": "Mast.Catalogs.Filtered.Tic",
+            "format": "json",
+            "pagesize": MAST_BATCH,
+            "params": {
+                "columns": columns,
+                "filters": [
+                    {
+                        "paramName": "ID",
+                        "values": [str(t) for t in tics[i : i + MAST_BATCH]],
+                    }
+                ],
+            },
+        }
+        for k in range(tries):
+            ans = json.loads(_post(MAST, {"request": json.dumps(req)}))
+            if ans.get("status") == "COMPLETE" and "data" in ans:
+                out.extend(ans["data"])
+                break
+            if ans.get("status") not in (None, "EXECUTING"):
+                raise RuntimeError(
+                    f"MAST TIC query: {ans.get('status')}: {ans.get('msg')}"
+                )
+            time.sleep(5 * (k + 1))
+        else:
+            raise RuntimeError(f"MAST TIC query not finished after {tries} tries")
+    return out
+
+
 def gaia_ids(tics: list[int]) -> dict[int, int]:
     """TIC -> Gaia DR2 source id, from the TIC (v8 is built on DR2). DR2 and
     DR3 ids agree for almost every star; `run` maps the rest (`dr3_ids`)."""
-    req = {
-        "service": "Mast.Catalogs.Filtered.Tic",
-        "format": "json",
-        "params": {
-            "columns": "ID,GAIA",
-            "filters": [{"paramName": "ID", "values": [str(t) for t in tics]}],
-        },
-    }
-    rows = json.loads(_post(MAST, {"request": json.dumps(req)}))["data"]
+    rows = mast_tic(tics, "ID,GAIA")
     return {int(r["ID"]): int(r["GAIA"]) for r in rows if r.get("GAIA")}
 
 
