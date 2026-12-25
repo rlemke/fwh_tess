@@ -3203,3 +3203,18 @@ leaves no star that passes the cut and repeats.
 over an hour on 2026-12-25, while its asynchronous service took jobs.
 `gaiabin.tap` falls back to an asynchronous job and stays on it. One cone query
 per star also drew 503s, so neighbours are fetched 25 stars per query.
+
+**The cut as a tool** (`cut.py`). The steps above, with Gaia placed after the
+shape tests, now run as `python -m tesstransit.cut check` (light curves; about
+a minute per star) and `funnel` (TIC, Gaia, the cut). Gaia is asked only about
+stars that reach its step. Re-run on the same checks:
+
+| step | SDE ≥ 30 | SDE ≥ 40 |
+|---|---|---|
+| unclaimed, not a pile-up | 206 | 133 |
+| upside down finds nothing | 30 | 16 |
+| shape tests pass | 21 | 9 |
+| no brightening at phase 0.5 | 18 | 7 |
+| Gaia DR3: not a known binary | 12 | 4 |
+| radius ≤ 2 R_J | 6 | 2 |
+| found again in another sector | **1** (TIC 16422993, "near a binary") | **0** |

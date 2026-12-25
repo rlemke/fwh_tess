@@ -1,0 +1,117 @@
+"""The stricter cut: each step, and the order Gaia is asked in."""
+
+from __future__ import annotations
+
+from tesstransit import cut
+
+
+def _check(tic=1, sde=35.0, P=3.0, depth=2000.0, inv=(), inv_same=False, fails=(),
+           sec_ppm=0.0, other=None, ok=True):  # fmt: skip
+    c = {
+        "tic_id": tic,
+        "sig": {"period_days": P, "epoch_btjd": 1.0, "duration_hours": 3.0,
+                "depth_ppm": depth, "snr": 20.0, "sde": sde},
+        "ok": ok,
+    }  # fmt: skip
+    if not ok:
+        return {**c, "error": "OSError: no light curve"}
+    return {
+        **c,
+        "vet": {"secondary_ppm": sec_ppm, "odd_even_sigma": 0.5, "shape_ratio": 0.9},
+        "inv": list(inv),
+        "inv_same": inv_same,
+        "fails": list(fails),
+        "other": other if other is not None else {"73": {"match": [[P, 30, 20]]}},
+    }
+
+
+TIC = {"rad": 1.0, "contratio": 0.0}
+
+
+def _run(checks, min_sde=30.0, gaia=None):
+    asked = []
+
+    def fake(stars):
+        asked.extend(stars)
+        return [{"tic_id": t, **(gaia or {}).get(t, {"verdict": "nothing known", "evidence": []})}
+                for t, _ in stars]  # fmt: skip
+
+    counts, rows = cut.funnel([cut.row(c, TIC) for c in checks], min_sde, gaia=fake)
+    return counts, {r["tic"]: r for r in rows}, asked
+
+
+def test_every_star_is_cut_at_the_first_step_it_fails():
+    checks = [
+        _check(1),
+        _check(2, sde=25.0),
+        _check(3, inv=[(1.7, 12.0)]),
+        _check(4, fails=["odd_even"]),
+        _check(5, sec_ppm=-1000.0),
+        _check(6, depth=60000.0),  # 2.4 R_J on a 1 R_sun star
+        _check(7, other={"73": {"match": [], "n_signals": 1}}),
+    ]
+    counts, rows, _ = _run(checks)
+    assert rows[1]["cut_at"] is None
+    assert rows[2]["cut_at"].startswith("SDE")
+    assert rows[3]["cut_at"].startswith("upside down")
+    assert rows[4]["cut_at"].startswith("shape")
+    assert rows[5]["cut_at"].startswith("no brightening")
+    assert rows[6]["cut_at"].startswith("radius")
+    assert rows[7]["cut_at"].startswith("found again")
+    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 2, 1]
+
+
+def test_gaia_drops_a_known_binary_and_is_asked_only_about_survivors():
+    gaia = {1: {"verdict": "binary at this period", "evidence": ["SB1 3.0010 d"]},
+            8: {"verdict": "near a binary", "evidence": ["Gaia DR3 9: RUWE 2.2"]}}  # fmt: skip
+    _, rows, asked = _run(
+        [_check(1), _check(8), _check(3, inv=[(1.7, 12.0)])], gaia=gaia
+    )
+    assert (
+        rows[1]["cut_at"].startswith("Gaia")
+        and rows[1]["gaia_evidence"] == "SB1 3.0010 d"
+    )
+    assert rows[8]["cut_at"] is None and rows[8]["gaia"] == "near a binary"
+    assert [t for t, _ in asked] == [1, 8]  # star 3 was already out
+
+
+def test_a_star_that_could_not_be_checked_is_counted_apart():
+    counts, rows, _ = _run([_check(1), _check(2, ok=False)])
+    assert counts[0] == {"step": "checked", "stars": 1, "not_checked": 1}
+    assert rows[2]["cut_at"] == "not checked"
+
+
+def test_failed_sectors_are_not_counted_as_observed():
+    r = cut.row(
+        _check(other={"40": {"error": "x"}, "41": {"match": [], "n_signals": 0}}), TIC
+    )
+    assert (r["n_other"], r["n_hit"], r["n_other_errors"]) == (1, 0, 1)
+
+
+def test_radius_is_undiluted_by_neighbour_light():
+    """TIC 16422993: 2,694 ppm, R* 2.958, 31% contamination -> 1.71 R_J."""
+    assert abs(cut.radius_rj(2694.0, 2.95799, 0.3106267) - 1.71) < 0.01
+    assert cut.radius_rj(2694.0, None, 0.3) is None
+
+
+def test_a_repeat_may_be_at_a_simple_multiple():
+    assert cut.same_period(2.69799, 2.70217 / 2 * 2)
+    assert cut.same_period(6.0, 2.0)  # 3x
+    assert not cut.same_period(2.7, 2.8)
+
+
+def test_strongest_takes_tiers_a_and_b_and_the_highest_sde(tmp_path):
+    p = tmp_path / "u.csv"
+    head = (
+        "tier,tic_id,period_days,epoch_btjd,duration_hours,depth_ppm,snr,sde,n_transits"
+    )
+    rows = [
+        head,
+        "B,1,3.0,1.0,2.0,500,10,31,5",
+        "B,1,1.5,1.0,2.0,500,10,45,9",
+        "S,2,3.0,1.0,2.0,500,10,50,5",
+        "B,3,3.0,1.0,2.0,500,10,20,5",
+    ]
+    p.write_text("".join(f"{r}\n" for r in rows))
+    best = cut.strongest(p, 30.0)
+    assert list(best) == [1] and best[1]["sde"] == 45.0
