@@ -3144,3 +3144,62 @@ sector 60.
 its whole sample, but this one covers 1,000 of 145,000 stars. Such stars are now
 "not run". Its `--inverted-cache` reads only 2-minute light curves, so the
 FFI stars here were searched upside down by a scratch script, not by it.
+
+### Follow-up: a Gaia known-binary step and a pixel check (2026-12-25)
+
+**Gaia step** (`gaiabin.py`). For each star it reads Gaia DR3's eclipse periods,
+orbit periods, radial-velocity variability and RUWE, and the same for every
+Gaia source within one TESS pixel and 3 mag. It drops a signal when an eclipse
+or orbit period matches it (or 1/2 or 2x it, within 1%), or when the star's
+velocity varies by Katz et al. (2023)'s test by more than 20 km/s, which no
+planet produces. Anything else it flags and keeps. Run on all 206 stars:
+
+| | upside down finds nothing (30) | upside down finds a signal (176) |
+|---|---|---|
+| binary at this period (dropped) | 2 | 28 |
+| velocity varies (dropped) | 7 | 30 |
+| near a binary (kept, flagged) | 1 | 6 |
+| other companion sign (kept) | 2 | 26 |
+| nothing known | 18 | 86 |
+
+- It is close to independent of the light-curve tests. Of the 21 clean stars
+  that pass the shape tests, Gaia drops 6. Of the 9 that fail them, it drops 3.
+- Added after the radius cut, it takes the 11 stars there to 6. The three with
+  a large velocity spread include 237200049 and 198358281, two of the stars
+  that never repeated in 17 and 24 other sectors.
+- Gaia not knowing a star is not evidence that it is single. Its eclipse and
+  orbit tables cover a small part of the sky's binaries.
+
+Of the four repeaters, Gaia drops three (241172889 and 264028071 at the period,
+316276917 on velocity). The fourth, **TIC 16422993**, comes out "near a binary".
+
+**Pixel check of TIC 16422993** (TESScut, 15 x 15 pixels, sectors 60 and 73;
+`pixels.fetch_tesscut`, `load_tesscut`, `detrend_cube`). The raw FFI cube
+must be detrended pixel by pixel first. Without that, scattered light put the
+dip at 3σ in the difference image; after it, at 45σ.
+
+- **No neighbour further than 6.6" carries the dip.** In both sectors the joint
+  fit puts it on the target's position. No other star within 4 pixels has a
+  significant amplitude that recurs in both sectors.
+- **But there is a neighbour at 6.6"**: TIC 16422992, a third of a pixel away,
+  1.2 mag fainter (T = 11.4, 7,600 K). TESS pixels cannot separate the two: fitted
+  as two sources, the amplitudes are degenerate. Gaia gives that neighbour RUWE
+  2.2 and a 72 km/s spread over 10 velocity visits, with p = 0.0005 for a
+  constant velocity. Its goodness of fit is 3.0, just under Katz et al.'s cut
+  of 4. The target itself has RUWE 1.09. If the dip were on the neighbour, the
+  neighbour's own eclipse would be about 1.1%.
+- **Odd and even transits are not settled.** Single transits in the raw FFI
+  aperture scatter from 1,460 to 5,760 ppm within one sector, far more than
+  their formal errors. This photometry cannot test the 2.94σ odd/even
+  difference, nor whether the true period is 5.40 d.
+
+So TIC 16422993 stays unexplained, and the likeliest explanation is an eclipse
+on the 6.6" neighbour. Settling it needs photometry that separates the two
+stars (a ground-based telescope resolves 6.6" easily) or spectra of the
+neighbour. It is not reported as a candidate. After the Gaia step, sector 60
+leaves no star that passes the cut and repeats.
+
+⚠️ The Gaia archive's synchronous TAP service answered 503 to every query for
+over an hour on 2026-12-25, while its asynchronous service took jobs.
+`gaiabin.tap` falls back to an asynchronous job and stays on it. One cone query
+per star also drew 503s, so neighbours are fetched 25 stars per query.

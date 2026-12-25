@@ -8,8 +8,13 @@ where the light went missing; its centroid is compared with the target's
 position from the TIC.
 
 Inputs are SPOC target pixel files (`*_tp.fits`), which sit next to the light
-curve in MAST's public bucket. Neighbours come from the TIC by a cone search
-on MAST.
+curve in MAST's public bucket. A star with only full-frame-image light curves
+has no pixel file: `fetch_tesscut` cuts the same kind of cube out of the FFIs
+(MAST TESScut), `load_tesscut` reads it with a circular aperture, and
+`detrend_cube` removes the scattered-light trends a raw FFI cube carries,
+which otherwise outweigh a transit (measured on TIC 16422993, sector 60: the
+undetrended difference image put the 2,700 ppm dip at 3 sigma). Neighbours
+come from the TIC by a cone search on MAST.
 
 Usage::
 
@@ -56,6 +61,86 @@ def fetch_tp(client: Any, tic: int, sector: int, dest: str | Path) -> Path:
     client.download_file(lc.BUCKET, key, str(tmp))
     tmp.replace(out)
     return out
+
+
+TESSCUT = "https://mast.stsci.edu/tesscut/api/v0.1/astrocut"
+
+
+def fetch_tesscut(
+    tic: int, ra: float, dec: float, sector: int, dest: str | Path, size: int = 15
+) -> Path:
+    """A size x size pixel cube cut from one sector's FFIs; reused if present."""
+    import io
+    import zipfile
+
+    out = Path(dest) / f"tesscut-{tic}-s{sector}.fits"
+    if out.exists():
+        return out
+    q = urllib.parse.urlencode(
+        {"ra": ra, "dec": dec, "y": size, "x": size, "sector": sector}
+    )
+    req = urllib.request.Request(
+        f"{TESSCUT}?{q}", headers={"User-Agent": "tesstransit"}
+    )
+    with urllib.request.urlopen(req, timeout=600) as fh:
+        z = zipfile.ZipFile(io.BytesIO(fh.read()))
+    names = [n for n in z.namelist() if n.endswith(".fits")]
+    if len(names) != 1:
+        raise FileNotFoundError(f"TIC {tic} sector {sector}: {len(names)} cutouts")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part")
+    tmp.write_bytes(z.read(names[0]))
+    tmp.replace(out)
+    return out
+
+
+def load_tesscut(
+    path: str | Path, ra: float, dec: float, ap_radius: float = 1.5
+) -> dict[str, Any]:
+    """A TESScut cube in `load_tp`'s form. TESScut has no SPOC aperture, so
+    the aperture is the pixels within ap_radius of the target."""
+    from astropy.io import fits
+    from astropy.wcs import WCS
+
+    with fits.open(path) as h:
+        d = h[1].data
+        t = np.asarray(d["TIME"], float)
+        cube = np.asarray(d["FLUX"], float)
+        q = np.asarray(d["QUALITY"], np.int64)
+        w = WCS(h[2].header)
+    ok = (q == 0) & np.isfinite(t) & np.all(np.isfinite(cube), axis=(1, 2))
+    x, y = w.world_to_pixel_values(ra, dec)
+    yy, xx = np.mgrid[0 : cube.shape[1], 0 : cube.shape[2]]
+    return {
+        "t": t[ok],
+        "cube": cube[ok],
+        "aperture": np.hypot(xx - x, yy - y) <= ap_radius,
+        "wcs": w,
+        "target_xy": (float(x), float(y)),
+        "ra": ra,
+        "dec": dec,
+    }
+
+
+def detrend_cube(
+    t: np.ndarray, cube: np.ndarray, in_event: np.ndarray, window_d: float = 1.0
+) -> np.ndarray:
+    """Each pixel minus its running median over window_d, level kept.
+
+    In-event frames are interpolated over before the median is taken, so the
+    trend under a transit comes from the frames around it and the dip survives.
+    """
+    from scipy.ndimage import median_filter
+
+    win = round(window_d / float(np.median(np.diff(t)))) | 1
+    flat = cube.reshape(len(t), -1)
+    out = np.empty_like(flat)
+    for j in range(flat.shape[1]):
+        s = flat[:, j].copy()
+        if in_event.any():
+            s[in_event] = np.interp(t[in_event], t[~in_event], s[~in_event])
+        out[:, j] = flat[:, j] - median_filter(s, win, mode="nearest") + np.median(s)
+    return out.reshape(cube.shape)
 
 
 def tp_path(dest: str | Path, tic: int, sector: int) -> Path | None:
