@@ -99,6 +99,19 @@ def test_end_to_end(tmp_path):
     assert counts["s5-pilot"]["quiet_inverted_with_signal"] == 0
 
 
+def test_a_star_the_control_never_searched_is_not_run(tmp_path):
+    """A partial control: star 2 is searched only the right way up."""
+    _run(tmp_path, "s60-ffi", {1: [3.0], 2: [5.0]})
+    _run(tmp_path, "s60-ffi-inv", {1: []})
+    found, _ = u.collect(
+        tmp_path / "runs", [("60", "s60-ffi", "s60-ffi-inv")], [], [], {}
+    )
+    verdict = {f.tic_id: f.upside_down for f in found}
+    assert verdict == {1: "nothing", 2: "not run"}
+    tiers = {c.tic_id: c.tier for c in u.group(found, {})}
+    assert tiers == {1: "B", 2: "C"}
+
+
 def _run(tmp_path, name, stars):
     """A run dir: stars = {tic: [period, ...]}; 12 transits of a 3 h box."""
     d = tmp_path / "runs" / name
@@ -162,7 +175,7 @@ def test_the_csv_carries_the_pileup_tier(tmp_path):
     stars = {i: [1.0 + i * 1e-5] for i in range(8)}
     stars.update({100 + i: [0.5 * 1.02**i] for i in range(60)})
     _run(tmp_path, "s5", stars)
-    _run(tmp_path, "s5-inv", {})
+    _run(tmp_path, "s5-inv", {tic: [] for tic in stars})  # searched, nothing found
     cat = tmp_path / "cat"
     cat.mkdir()
     (tmp_path / "toi.csv").write_text(

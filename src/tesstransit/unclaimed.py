@@ -331,8 +331,12 @@ def collect(
                         if alias_of(f.period_days, c.period_days, CLAIM_ALIASES, tol)
                     }
                 )
-                if inv_sig is not None:
-                    other = inv_sig.get(tic, [])
+                # Only a star the inverted run searched gets a verdict: a
+                # control drawn from part of the sample (the FFI runs search
+                # 1,000 of 145,000 stars upside down) says nothing about the
+                # rest, which stay "not run" (tier C, or --inverted-cache).
+                if inv_sig is not None and tic in inv_sig:
+                    other = inv_sig[tic]
                     if any(alias_of(f.period_days, o["period_days"]) for o in other):
                         f.upside_down = "same period"
                     elif other:

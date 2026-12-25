@@ -3072,3 +3072,75 @@ upside-down control on them through `SectorRun`, so the fleet runs it like any
 other sector. A whole sector is `n_tce` and `n_quiet` larger than the
 sector. Checked on sector 60 through the real handlers with 10 + 10 stars and
 a 10-star control (36 s locally). Not yet run on the fleet.
+
+
+## A stricter cut for the whole-sector FFI run (sector 60, 2026-12-25)
+
+The whole-sector run (`tess.workflows.FFISector`, all 146,999 FFI-only stars,
+pre-whitening every star) finds a signal on 5,540 of 144,850 stars with no SPOC
+detection (3.8%). The same kind of star searched upside down gives a signal on
+39 of 1,000 (3.9%). As a group, then, these signals are noise and stellar
+variability, and candidates need a cut the upside-down stars do not pass.
+
+**Noise level.** The control is the 1,000 upside-down stars of this run, plus the
+200 of the sector-60 hold-out and the 200 of the sector-56 tuning run (same
+setting): 61 of 1,400 stars give a signal, and the highest SDE is 34.5. A
+control of this size does not settle a tail rate on its own: 0 of 1,400 above a
+cut still allows ~300 noise stars in 145,000 at 95%. An exponential fit of the
+control's SDE excess over 11 (scale 3.5) gives the expected noise stars:
+
+| cut | observed stars | control stars over the cut | noise stars expected (fit) |
+|---|---|---|---|
+| SDE ≥ 20 | 557 | 6 / 1,400 | ~470 |
+| SDE ≥ 30 | 241 | 1 / 1,400 | ~27 |
+| SDE ≥ 40 | 162 | 0 / 1,400 | ~1.5 |
+
+**The cut, applied to the 206 stars with an unclaimed signal of SDE ≥ 30.**
+Here "unclaimed" means no TCE (2-minute, and FFI for sectors 56-63), TOI, CTOI
+or confirmed planet at the period or a multiple of it. Pile-ups at a period
+shared by many stars are also removed (`unclaimed.py`). Each star's FFI light
+curve was then searched upside down, given the shape tests of `vet.py`, and
+searched again in every other sector from 36 to 81 in which it has an FFI light
+curve:
+
+| step | SDE ≥ 30 | SDE ≥ 40 |
+|---|---|---|
+| unclaimed, not a pile-up | 206 | 133 |
+| upside down finds nothing on the star | 30 | 16 |
+| shape tests pass (odd/even, secondary, V shape) | 21 | 9 |
+| no brightening at phase 0.5 (more than 30% of the depth) | 18 | 7 |
+| radius ≤ 2 R_J (TIC radius, depth corrected for neighbour light) | 11 | 4 |
+| found again at the same period in another sector | **4** | **2** |
+
+- **The upside-down search does most of the work.** It removes 117 of the 133
+  stars above SDE 40.
+- **Requiring a repeat helps more than raising the SDE bar.** Every survivor
+  was observed in at least one other sector. Seven came back in none of them,
+  including stars observed in 17, 22 and 24 other sectors. Noise does not
+  repeat at one period in independent data. All four repeats are at the same
+  period, not just at a multiple.
+
+**What the four are.** None has anything on ExoFOP. Gaia DR3 explains three:
+
+| TIC | P (d) | depth (ppm) | radius if a planet | sectors found again | Gaia DR3 |
+|---|---|---|---|---|---|
+| 241172889 | 12.72 | 6,450 | 0.97 R_J | 47 | SB1 orbit, P = 12.7122 ± 0.0016 d, K = 42.7 km/s: an eclipsing companion star |
+| 264028071 (HIP 100746) | 0.977 | 1,970 | 1.37 R_J | 40, 58, 59, 74 (not 53, 73, 78, 79) | eclipsing binary at 1/1.0237 d = 0.977 d, plus an SB2 orbit at 2.49 d |
+| 316276917 | 0.66 | 2,630 | 0.60 R_J | 47 | classed RS CVn (an active binary); RV spread 209 km/s |
+| 16422993 | 2.70 | 2,690 | 1.71 R_J | 73 | nothing; 9,000 K star, 31% of the light from neighbours, odd/even 2.94σ |
+
+So the cut removes the noise but not stellar binaries. A known-binary step
+(Gaia DR3 `vari_eclipsing_binary`, `nss_two_body_orbit` and the RV amplitude)
+belongs after the shape tests. It should match at the period, since a binary
+elsewhere in the system does not rule out a planet. TIC 16422993 is the only
+star left. It needs a pixel check (a difference image from TESScut, since FFI
+stars have no target pixel files) before it is worth more. On this sector the
+cut yields no planet candidates. That is consistent with the planet run: of the
+12 planet-like TOIs on FFI-only stars, only one has a SPOC detection in
+sector 60.
+
+⚠️ `unclaimed.py` used to label a star the upside-down run never searched as
+"nothing" (clean), and so tier B. That cost nothing while every control covered
+its whole sample, but this one covers 1,000 of 145,000 stars. Such stars are now
+"not run". Its `--inverted-cache` reads only 2-minute light curves, so the
+FFI stars here were searched upside down by a scratch script, not by it.
