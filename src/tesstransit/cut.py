@@ -172,13 +172,20 @@ def check_star(
 
 
 def strongest(unclaimed_csv: Path, min_sde: float) -> dict[int, dict[str, Any]]:
-    """Each star's strongest unclaimed signal of tier A or B at min_sde.
-    Pile-ups (S) and stars whose inverted search found the period (C, D) are
-    already out."""
+    """Each star's strongest unclaimed signal of tier A or B at min_sde, and of
+    tier C when the upside-down control never searched the star ("not run").
+    Pile-ups (S) and stars whose inverted search found a period (C, D) are
+    already out. An unsearched star is not clean, but it is not out either:
+    the cut runs its own upside-down search on every star (check_star), so
+    leaving it out would only skip the test. On sector 61 the control covered
+    5 of the 1,110 stars at SDE >= 30."""
     best: dict[int, dict[str, Any]] = {}
     with unclaimed_csv.open() as fh:
         for r in csv.DictReader(fh):
-            if r["tier"] not in ("A", "B") or float(r["sde"]) < min_sde:
+            untested = r["tier"] == "C" and r.get("upside_down") == "not run"
+            if (r["tier"] not in ("A", "B") and not untested) or float(
+                r["sde"]
+            ) < min_sde:
                 continue
             s: dict[str, Any] = {
                 k: float(r[k])

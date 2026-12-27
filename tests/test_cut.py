@@ -115,3 +115,20 @@ def test_strongest_takes_tiers_a_and_b_and_the_highest_sde(tmp_path):
     p.write_text("".join(f"{r}\n" for r in rows))
     best = cut.strongest(p, 30.0)
     assert list(best) == [1] and best[1]["sde"] == 45.0
+
+
+def test_strongest_takes_a_star_the_upside_down_control_never_searched(tmp_path):
+    """Tier C for "not run" goes in (the cut searches it upside down itself);
+    tier C for a period found upside down stays out."""
+    p = tmp_path / "u.csv"
+    head = "tier,tic_id,period_days,epoch_btjd,duration_hours,depth_ppm,snr,sde,n_transits,upside_down"
+    rows = [
+        head,
+        "C,1,3.0,1.0,2.0,500,10,31,5,not run",
+        "C,2,3.0,1.0,2.0,500,10,40,5,other period",
+        "D,3,3.0,1.0,2.0,500,10,40,5,same period",
+        "X,4,3.0,1.0,2.0,2000000,10,40,5,not run",
+        "B,5,3.0,1.0,2.0,500,10,35,5,nothing",
+    ]
+    p.write_text("".join(f"{r}\n" for r in rows))
+    assert sorted(cut.strongest(p, 30.0)) == [1, 5]
