@@ -6,7 +6,7 @@ from tesstransit import cut
 
 
 def _check(tic=1, sde=35.0, P=3.0, depth=2000.0, inv=(), inv_same=False, fails=(),
-           sec_ppm=0.0, other=None, ok=True):  # fmt: skip
+           sec_ppm=0.0, other=None, ok=True, var=None):  # fmt: skip
     c = {
         "tic_id": tic,
         "sig": {"period_days": P, "epoch_btjd": 1.0, "duration_hours": 3.0,
@@ -21,6 +21,7 @@ def _check(tic=1, sde=35.0, P=3.0, depth=2000.0, inv=(), inv_same=False, fails=(
         "inv": list(inv),
         "inv_same": inv_same,
         "fails": list(fails),
+        "var": var if var is not None else {"p2p_ppm": 100.0, "snr": 2.0},
         "other": other if other is not None else {"73": {"match": [[P, 30, 20]]}},
     }
 
@@ -58,7 +59,8 @@ def test_every_star_is_cut_at_the_first_step_it_fails():
     assert rows[5]["cut_at"].startswith("no brightening")
     assert rows[6]["cut_at"].startswith("radius")
     assert rows[7]["cut_at"].startswith("found again")
-    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 2, 1]
+    # the variation step (after phase 0.5) passes all three that reach it
+    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 3, 2, 1]
 
 
 def test_gaia_drops_a_known_binary_and_is_asked_only_about_survivors():
@@ -132,3 +134,60 @@ def test_strongest_takes_a_star_the_upside_down_control_never_searched(tmp_path)
     ]
     p.write_text("".join(f"{r}\n" for r in rows))
     assert sorted(cut.strongest(p, 30.0)) == [1, 5]
+
+
+def _lc(amp=0.0, depth=2000e-6, P=0.81, dur=3 / 24, seed=1):
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    t = np.concatenate([np.arange(2950, 2962, 1 / 144), np.arange(2963, 2976, 1 / 144)])
+    f = 1 + amp * np.sin(2 * np.pi * t / P) + rng.normal(0, 1e-3, len(t))
+    ph = np.abs((t - 2950.1 + P / 2) % P - P / 2)
+    f[ph < dur / 2] -= depth
+    return t, f * 1e4  # PDCSAP-like level: the function normalises
+
+
+def test_a_variable_star_varies_at_the_period_by_more_than_the_depth():
+    """HIP 33425 on sector 61: ~2% peak to peak at 0.81 d, a 240 ppm 'transit'."""
+    t, f = _lc(amp=0.01, depth=240e-6)
+    p2p, snr = cut.period_variation(t, f, 0.81, 2950.1, 3 / 24)
+    assert 19000 < p2p < 21000 and snr > 100
+
+
+def test_a_transit_alone_is_not_variation():
+    """The transit is masked, so its own harmonics do not count."""
+    t, f = _lc(amp=0.0, depth=5000e-6)
+    p2p, snr = cut.period_variation(t, f, 0.81, 2950.1, 3 / 24)
+    assert p2p < 0.1 * 5000 and snr < cut.VAR_MIN_SNR
+
+
+def test_the_variation_step_drops_a_variable_and_an_unmeasured_star():
+    rows = [
+        cut.row(_check(tic=1), TIC),
+        cut.row(
+            _check(tic=2, depth=240.0, var={"p2p_ppm": 20000.0, "snr": 300.0}), TIC
+        ),
+        cut.row(_check(tic=3, var={}), TIC),  # a check from before the test
+        cut.row(_check(tic=4, depth=240.0, var={"p2p_ppm": 600.0, "snr": 2.0}), TIC),
+    ]
+    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [])
+    by = {r["tic"]: r["cut_at"] for r in out}
+    assert by[1] is None and by[4] is None  # 4: 2.5x the depth, below the bar
+    assert by[2] == by[3] == "no variation at the period larger than the depth"
+
+
+def test_a_star_with_no_radius_fails_the_size_step_and_says_why():
+    giant = {"rad": None, "Kmag": 3.745, "d": 843.23, "lumclass": None}
+    rows = [
+        cut.row(_check(tic=1), TIC),
+        cut.row(_check(tic=2), giant),
+        cut.row(_check(tic=3), {"rad": None, "lumclass": "GIANT"}),
+        cut.row(_check(tic=4), {"rad": None}),
+    ]
+    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [])
+    by = {r["tic"]: r for r in out}
+    assert by[1]["cut_at"] is None
+    for t in (2, 3, 4):
+        assert by[t]["cut_at"].startswith("radius")
+    assert by[2]["size"] == "giant (M_K -5.9)"
+    assert by[3]["size"] == "giant (TIC class)" and by[4]["size"] == "no radius"

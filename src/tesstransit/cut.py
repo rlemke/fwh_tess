@@ -13,10 +13,21 @@ tests a planet passes and noise or a binary star does not, in this order:
    eclipse, not V-shaped.
 4. **no brightening at phase 0.5**: a dimming half an orbit later of more than
    30% of the depth is not tested by the shape tests, which count only dips.
+4b. **no variation at the period**: the light curve BEFORE pre-whitening,
+   transits masked, fitted with sinusoids at P, P/2 and 2P. A star that varies
+   at the signal's period by more than the depth is a variable (ellipsoidal,
+   spots, pulsation), and the "transit" is what pre-whitening left of it: on
+   sector 61 HIP 33425 varies by 2% at 0.81 d and gave a 240 ppm dip. The
+   bar is 5x the depth, not 1x: on 17 known planets and PCs the ratio reached
+   3.0 (spots and leftover systematics, not the planet).
 5. **Gaia** (`gaiabin`): Gaia DR3 does not already know the star as a binary
    at this period, nor see its velocity vary by more than 20 km/s.
 6. **size**: the TIC radius and the depth, corrected for the neighbours'
-   light, give a companion of at most 2 Jupiter radii.
+   light, give a companion of at most 2 Jupiter radii. A star with no TIC
+   radius FAILS: an untested size is not a small one. The TIC leaves the radius
+   out mostly for giants (on sector 61, an M giant at 843 pc with M_K -5.9 went
+   through untested); the row says "giant" when the TIC class or M_K < 1 says
+   so, else "no radius".
 7. **repeat**: the same period (or 1/2, 2, 1/3, 3x it) comes back in another
    sector searched on its own.
 
@@ -53,6 +64,12 @@ ALIASES = (1.0, 2.0, 0.5, 3.0, 1 / 3)
 REPEAT_TOL = 0.005
 MAX_RP_RJ = 2.0
 BRIGHTEN_FRAC = 0.3
+# Variation at the period, peak to peak, over the depth. Measured 2026-12-27
+# on the 17 TOI planets and PCs the sector-60/61 FFI runs found again: 0.04 to
+# 3.0 (three above 1, all PCs); HIP 33425, a variable, about 80.
+VAR_FRAC = 5.0
+VAR_MIN_SNR = 5.0
+GIANT_MK = 1.0  # absolute K brighter than this: not a dwarf
 RSUN_RJ = 9.731
 
 
@@ -144,6 +161,14 @@ def check_star(
             sig["duration_hours"] / 24,
         )
         out["vet"] = asdict(v)
+        p2p, vsnr = period_variation(
+            c.time,
+            c.flux,
+            sig["period_days"],
+            sig["epoch_btjd"],
+            sig["duration_hours"] / 24,
+        )
+        out["var"] = {"p2p_ppm": p2p, "snr": vsnr}
         out["fails"] = vt.eb_like(v, sig["depth_ppm"])
         inv = sr.search(c.time, c.flux, tic, sector, replace(cfg, invert_flux=True))
         out["inv"] = [(s.period_days, s.sde) for s in inv.signals]
@@ -169,6 +194,64 @@ def check_star(
         out["ok"] = False
         out["error"] = f"{type(exc).__name__}: {exc}"[:300]
     return out
+
+
+def period_variation(
+    t: Any, f: Any, period: float, epoch: float, dur: float, gap: float = 0.5
+) -> tuple[float, float]:
+    """Peak-to-peak (ppm) and SNR of the variation at the signal's period in a
+    light curve that has NOT been pre-whitened.
+
+    Transits (1.5 durations) are masked, so a box's own harmonics do not count.
+    Sinusoids at P, P/2 and 2P are fitted together with a quadratic per
+    segment (data split at gaps longer than gap days); a frequency whose period
+    exceeds half the longest segment is left out, since the quadratic would
+    absorb it. The noise on the peak-to-peak is 2 sigma sqrt(2/N), as for one
+    sinusoid's amplitude."""
+    import numpy as np
+
+    t = np.asarray(t, float)
+    f = np.asarray(f, float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    t, f = t[ok], f[ok]
+    f = f / np.median(f) - 1.0
+    ph = np.abs((t - epoch + period / 2) % period - period / 2)
+    keep = ph > 0.75 * dur
+    t, f = t[keep], f[keep]
+    if len(t) < 50:
+        return float("nan"), 0.0
+    cuts = np.flatnonzero(np.diff(t) > gap) + 1
+    seg = np.zeros(len(t), int)
+    for c in cuts:
+        seg[c:] += 1
+    cols = []
+    spans = []
+    for s in range(seg.max() + 1):
+        m = seg == s
+        lo, hi = t[m].min(), t[m].max()
+        spans.append(hi - lo)
+        x = np.where(m, (t - (lo + hi) / 2) / max(hi - lo, 1e-3), 0.0)
+        cols += [m.astype(float), x, x * x]
+    periods = [p for p in (period, period / 2, 2 * period) if p <= max(spans) / 2]
+    if not periods:
+        return float("nan"), 0.0
+    n_trend = len(cols)
+    for p in periods:
+        w = 2 * np.pi * (t - epoch) / p
+        cols += [np.sin(w), np.cos(w)]
+    a = np.vstack(cols).T
+    coef, *_ = np.linalg.lstsq(a, f, rcond=None)
+    resid = f - a @ coef
+    grid = np.linspace(0, 2 * period, 400)
+    model = np.zeros_like(grid)
+    for i, p in enumerate(periods):
+        w = 2 * np.pi * grid / p
+        model += coef[n_trend + 2 * i] * np.sin(w) + coef[n_trend + 2 * i + 1] * np.cos(
+            w
+        )
+    p2p = float(model.max() - model.min())
+    sigma = 2 * float(np.std(resid)) * math.sqrt(2 / len(t))
+    return p2p * 1e6, (p2p / sigma if sigma > 0 else 0.0)
 
 
 def strongest(unclaimed_csv: Path, min_sde: float) -> dict[int, dict[str, Any]]:
@@ -227,7 +310,9 @@ def search_config(results: Path) -> dict[str, Any]:
 
 
 def tic_rows(tics: list[int]) -> dict[int, dict[str, Any]]:
-    rows = gaiabin.mast_tic(tics, "ID,ra,dec,Tmag,Teff,logg,rad,contratio")
+    rows = gaiabin.mast_tic(
+        tics, "ID,ra,dec,Tmag,Teff,logg,rad,contratio,Kmag,d,lumclass"
+    )
     return {int(x["ID"]): x for x in rows}
 
 
@@ -238,6 +323,20 @@ def radius_rj(
     if not r_star:
         return None
     return math.sqrt(depth_ppm * 1e-6 * (1 + (contratio or 0))) * r_star * RSUN_RJ
+
+
+def size_note(tic: dict[str, Any]) -> str:
+    """Why a star has no radius test: "" when it has a TIC radius."""
+    if tic.get("rad"):
+        return ""
+    if str(tic.get("lumclass") or "").upper() == "GIANT":
+        return "giant (TIC class)"
+    k, d = tic.get("Kmag"), tic.get("d")
+    if k is not None and d and d > 0:
+        mk = k - 5 * math.log10(d / 10)
+        if mk < GIANT_MK:
+            return f"giant (M_K {mk:.1f})"
+    return "no radius"
 
 
 def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
@@ -266,6 +365,10 @@ def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
     r["oe"] = v["odd_even_sigma"]
     r["shape"] = v["shape_ratio"]
     r["Rp_RJ"] = radius_rj(s["depth_ppm"], r["Rs"], r["cr"])
+    r["size"] = size_note(x)
+    var = check.get("var") or {}
+    r["var_p2p"] = var.get("p2p_ppm")
+    r["var_snr"] = var.get("snr")
     other = check.get("other", {})
     r["n_other"] = sum("error" not in o for o in other.values())
     r["hit"] = ",".join(k for k, o in other.items() if o.get("match"))
@@ -277,6 +380,15 @@ def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
 Step = tuple[str, Callable[[dict[str, Any]], bool]]
 
 
+def _no_variation(r: dict[str, Any]) -> bool:
+    """Measured, and not a significant variation larger than VAR_FRAC x depth.
+    A check written before this test (no var) fails: not measured is not clean."""
+    p2p, snr = r.get("var_p2p"), r.get("var_snr")
+    if p2p is None or math.isnan(p2p):  # missing or NaN (too few points to fit)
+        return False
+    return not (p2p > VAR_FRAC * r["depth"] and (snr or 0) >= VAR_MIN_SNR)
+
+
 def steps(min_sde: float) -> list[Step]:
     return [
         (f"SDE >= {min_sde:g}", lambda r: r["sde"] >= min_sde),
@@ -286,16 +398,17 @@ def steps(min_sde: float) -> list[Step]:
             "no brightening at phase 0.5",
             lambda r: not (r["sec_ppm"] < -BRIGHTEN_FRAC * r["depth"]),
         ),
+        ("no variation at the period larger than the depth", _no_variation),
         ("Gaia DR3: not a known binary", lambda r: r.get("gaia") not in gaiabin.DROP),
         (
-            f"radius <= {MAX_RP_RJ:g} R_J",
-            lambda r: r["Rp_RJ"] is None or r["Rp_RJ"] <= MAX_RP_RJ,
+            f"radius <= {MAX_RP_RJ:g} R_J (a star with no radius fails)",
+            lambda r: r["Rp_RJ"] is not None and r["Rp_RJ"] <= MAX_RP_RJ,
         ),
         ("found again at the same period in another sector", lambda r: r["n_hit"] > 0),
     ]
 
 
-GAIA_STEP = 4  # index in steps(): Gaia is asked only about stars that reach it
+GAIA_STEP = 5  # index in steps(): Gaia is asked only about stars that reach it
 
 
 def funnel(
@@ -336,7 +449,8 @@ def funnel(
 
 COLS = [
     "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "cr",
-    "inv", "oe", "shape", "gaia", "gaia_evidence", "n_other", "n_hit", "hit", "cut_at",
+    "inv", "oe", "shape", "var_p2p", "var_snr", "size", "gaia", "gaia_evidence",
+    "n_other", "n_hit", "hit", "cut_at",
 ]  # fmt: skip
 
 

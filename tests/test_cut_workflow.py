@@ -30,6 +30,7 @@ def _fake_check(tic, sig, cfgd, sector, others, workdir, source="ffi"):
         "tic_id": tic, "sector": sector, "sig": sig, "ok": True,
         "vet": {"secondary_ppm": 0.0, "odd_even_sigma": 0.3, "shape_ratio": 0.9},
         "fails": [], "inv": [], "inv_same": False,
+        "var": {"p2p_ppm": 100.0, "snr": 2.0},
         "other": {"73": {"match": [[sig["period_days"], 30.0, 20.0]], "n_signals": 1}},
     }  # fmt: skip
     if tic == 2:
