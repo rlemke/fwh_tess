@@ -369,6 +369,12 @@ def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
     var = check.get("var") or {}
     r["var_p2p"] = var.get("p2p_ppm")
     r["var_snr"] = var.get("snr")
+    if r["var_p2p"] is None:
+        r["var_note"] = "not measured"
+    elif math.isnan(r["var_p2p"]):
+        r["var_note"] = "untestable"
+    else:
+        r["var_note"] = ""
     other = check.get("other", {})
     r["n_other"] = sum("error" not in o for o in other.values())
     r["hit"] = ",".join(k for k, o in other.items() if o.get("match"))
@@ -381,11 +387,20 @@ Step = tuple[str, Callable[[dict[str, Any]], bool]]
 
 
 def _no_variation(r: dict[str, Any]) -> bool:
-    """Measured, and not a significant variation larger than VAR_FRAC x depth.
-    A check written before this test (no var) fails: not measured is not clean."""
+    """Not a significant variation larger than VAR_FRAC x depth.
+
+    A check written before this test (no var at all) fails: not measured is not
+    clean. NaN is different: the test cannot be applied, because the period is
+    longer than half the longest segment (on a ~27-day sector, above ~6.5 d)
+    or too few points are left. Failing those would drop every long-period
+    signal for a reason that has nothing to do with the star (it dropped 180 of
+    sector 61's 182 on the first run), so they pass and the row says
+    "untestable"."""
     p2p, snr = r.get("var_p2p"), r.get("var_snr")
-    if p2p is None or math.isnan(p2p):  # missing or NaN (too few points to fit)
+    if p2p is None:
         return False
+    if math.isnan(p2p):
+        return True
     return not (p2p > VAR_FRAC * r["depth"] and (snr or 0) >= VAR_MIN_SNR)
 
 
@@ -449,7 +464,7 @@ def funnel(
 
 COLS = [
     "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "cr",
-    "inv", "oe", "shape", "var_p2p", "var_snr", "size", "gaia", "gaia_evidence",
+    "inv", "oe", "shape", "var_p2p", "var_snr", "var_note", "size", "gaia", "gaia_evidence",
     "n_other", "n_hit", "hit", "cut_at",
 ]  # fmt: skip
 

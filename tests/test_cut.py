@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from tesstransit import cut
 
 
@@ -169,11 +171,15 @@ def test_the_variation_step_drops_a_variable_and_an_unmeasured_star():
         ),
         cut.row(_check(tic=3, var={}), TIC),  # a check from before the test
         cut.row(_check(tic=4, depth=240.0, var={"p2p_ppm": 600.0, "snr": 2.0}), TIC),
+        cut.row(_check(tic=5, P=12.5, var={"p2p_ppm": float("nan"), "snr": 0.0}), TIC),
     ]
     _, out = cut.funnel(rows, 30.0, gaia=lambda s: [])
     by = {r["tic"]: r["cut_at"] for r in out}
     assert by[1] is None and by[4] is None  # 4: 2.5x the depth, below the bar
     assert by[2] == by[3] == "no variation at the period larger than the depth"
+    assert by[5] is None  # a period too long to test passes, marked so
+    notes = {r["tic"]: r["var_note"] for r in out}
+    assert notes[3] == "not measured" and notes[5] == "untestable" and notes[1] == ""
 
 
 def test_a_star_with_no_radius_fails_the_size_step_and_says_why():
@@ -191,3 +197,11 @@ def test_a_star_with_no_radius_fails_the_size_step_and_says_why():
         assert by[t]["cut_at"].startswith("radius")
     assert by[2]["size"] == "giant (M_K -5.9)"
     assert by[3]["size"] == "giant (TIC class)" and by[4]["size"] == "no radius"
+
+
+def test_a_period_too_long_for_the_segments_is_untestable_not_variable():
+    t, f = _lc(amp=0.0, depth=3000e-6, P=14.0, dur=4 / 24)
+    p2p, snr = cut.period_variation(t, f, 14.0, 2950.1, 4 / 24)
+    assert (
+        math.isnan(p2p) and snr == 0.0
+    )  # NaN: even P/2 = 7 d is over half a 13 d segment
