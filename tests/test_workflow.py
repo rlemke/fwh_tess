@@ -127,6 +127,26 @@ def test_sample_run_matches_what_the_cli_would(inputs, tmp_path):
     ).read_text()
 
 
+def test_match_sector_heartbeats_while_reading_and_matching(inputs, monkeypatch):
+    """A full-frame sector's merge outlasts the lease: it must heartbeat.
+
+    S62 (2026-12-28): ~3,000 parts, ~150,000 stars, no heartbeat, so the step
+    was reclaimed four times over 64 minutes, each claim starting again.
+    """
+    beats: list[str] = []
+    real = h._beating
+
+    def recording(params, fn, what):
+        beats.append(what)
+        return real(params, fn, what)
+
+    monkeypatch.setattr(h, "_beating", recording)
+    out, _ = run("tess.workflows.SectorRun", inputs, HANDLERS)
+    assert out["stars"] == 2
+    assert any(w.startswith("read s1 planets") for w in beats), beats
+    assert "match s1 planets" in beats, beats
+
+
 def test_a_star_in_two_chunks_is_refused(inputs, tmp_path):
     part = tmp_path / "p.jsonl"
     part.write_text(

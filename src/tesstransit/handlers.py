@@ -472,7 +472,15 @@ def handle_match_sector(params: dict[str, Any]) -> dict[str, Any]:
     kind = str(params["kind"])
     run_dir = str(params["run_dir"])
     parts = [str(p) for p in params["results_paths"]]
-    records = [json.loads(ln) for p in parts for ln in _read(p).splitlines() if ln]
+    # A full-frame sector is ~3,000 parts and ~150,000 stars: reading and
+    # matching them outlasts the 16-minute lease, so both run beside a heartbeat.
+    # Without one the step was claimed four times over 64 minutes (S62,
+    # 2026-12-28), each claim starting the merge again.
+    records = _beating(
+        params,
+        lambda: [json.loads(ln) for p in parts for ln in _read(p).splitlines() if ln],
+        f"read s{sector} {kind}: {len(parts)} parts",
+    )
     records.sort(key=lambda r: r["tic_id"])
     if len({r["tic_id"] for r in records}) != len(records):
         raise ValueError(f"sector {sector} {kind}: a star appears in two chunks")
@@ -516,7 +524,7 @@ def handle_match_sector(params: dict[str, Any]) -> dict[str, Any]:
         else:
             raise ValueError(f"kind must be 'planets' or 'sample', got {kind!r}")
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = main(argv)
+            rc = _beating(params, lambda: main(argv), f"match s{sector} {kind}")
         if rc:
             raise RuntimeError(f"sector {sector} {kind}: matcher exited {rc}")
         summary = json.loads((out / "summary.json").read_text())
