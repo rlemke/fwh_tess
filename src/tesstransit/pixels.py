@@ -397,6 +397,138 @@ def tic_neighbours(
     return sorted(out, key=lambda x: x["tmag"])
 
 
+# --- one signal, one sector: the test the cut applies ---------------------
+
+
+def _epoch(t: np.ndarray, f: np.ndarray, p: float, dur: float, guess: float) -> float:
+    """The mid-transit time near guess where the aperture dips deepest.
+
+    The search's epoch comes from a differently built light curve, and the
+    stacked difference image needs the in-transit frames, not frames beside
+    them, so the epoch is refitted on the cube's own aperture flux."""
+    best: tuple[float, float] | None = None
+    for t0 in np.arange(guess - 0.1 * p, guess + 0.1 * p, min(0.002, dur / 10)):
+        ph = np.abs((t - t0 + p / 2) % p - p / 2)
+        i = ph < dur / 2 * 0.8
+        if i.sum() < 5:
+            continue
+        d = float(np.median(f[~i]) - f[i].mean())
+        if best is None or d > best[1]:
+            best = (float(t0), d)
+    return best[0] if best else guess
+
+
+def check_signal(
+    tic: int,
+    ra: float,
+    dec: float,
+    sector: int,
+    period: float,
+    t0: float,
+    dur_d: float,
+    dest: str | Path,
+    neighbours: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Is the dip on the target? One TESScut cube, every transit in it stacked.
+
+    The cube's aperture flux is flattened (transits masked) to refit the
+    epoch, the cube is detrended per pixel, and the out-minus-in image is
+    fitted with every TIC star within 4 pixels at once (`joint_fit`).
+    Returns the fit's verdict and where the missing light is."""
+    from scipy.ndimage import median_filter
+
+    tp = load_tesscut(fetch_tesscut(tic, ra, dec, sector, dest), ra, dec)
+    t = tp["t"]
+    raw = tp["cube"][:, tp["aperture"]].sum(1)
+    win = round(1.0 / float(np.median(np.diff(t)))) | 1
+    near = t0 + round((float(np.median(t)) - t0) / period) * period
+    ep = _epoch(t, raw / median_filter(raw, win, mode="nearest"), period, dur_d, near)
+    mask = np.abs((t - ep + period / 2) % period - period / 2) < dur_d
+    if mask.any() and (~mask).any():
+        fill = raw.copy()
+        fill[mask] = np.interp(t[mask], t[~mask], raw[~mask])
+        ep = _epoch(
+            t, raw / median_filter(fill, win, mode="nearest"), period, dur_d, ep
+        )
+        mask = np.abs((t - ep + period / 2) % period - period / 2) < dur_d
+    tp["cube"] = detrend_cube(t, tp["cube"], mask)
+    nb = neighbours if neighbours is not None else tic_neighbours(ra, dec, 3.0)
+    stars = []
+    for n in nb:
+        sx, sy = tp["wcs"].world_to_pixel_values(n["ra"], n["dec"])
+        stars.append({**n, "x": float(sx), "y": float(sy)})
+    d = difference(tp, ep, dur_d, period)
+    if d is None:
+        return {"tic_id": tic, "sector": sector, "verdict": "too few frames"}
+    fit = joint_fit(tp, d, stars, tic, psf_width(tp, d["out"]))
+    top = [
+        {k: f.get(k) for k in ("tic", "z", "depth_pct", "sep_arcsec")} for f in fit[:3]
+    ]
+    tgt = next((f for f in fit if f["is_target"]), None)
+    nbs = [
+        f for f in fit if not f["is_target"] and f["z"] >= 3.0 and f["depth_pct"] < 100
+    ]
+    nb = max(nbs, key=lambda f: f["z"]) if nbs else None
+    return {
+        "tic_id": tic,
+        "sector": sector,
+        "verdict": verdict(fit),
+        "target_z": None if tgt is None else round(float(tgt["z"]), 1),
+        "neighbour": None
+        if nb is None
+        else {k: nb.get(k) for k in ("tic", "z", "depth_pct", "sep_arcsec")},
+        "t0": round(ep, 5),
+        "peak_snr": d["peak_snr"],
+        "offset_arcsec": d["offset_arcsec"],
+        "peak_on_target_pixel": d["peak_on_target_pixel"],
+        "depth_aperture_ppm": d["depth_aperture_ppm"],
+        "top": top,
+    }
+
+
+def on_target(rec: dict[str, Any]) -> bool:
+    """The cut's reading of a `check_signal` record: False drops the star.
+
+    Only a fit that puts a physical eclipse on a neighbour, and none on the
+    target, drops a star. An "unclear" fit passes: a shallow transit is often
+    below the pixel noise, and where the brightest missing light falls is not
+    evidence on its own (FFI cubes carry scattered light and bright
+    neighbours' noise). Measured 2026-12-30 on 64 TOIs the FFI search found
+    again in sectors 60-63: holding an unclear fit with missing light at SNR
+    >= 5 more than 2 pixels away against the star dropped 6 of 22 planet
+    candidates; dropping only "neighbour" drops none of 25 planets and
+    candidates, 7 of 39 false positives, and 6 of the 7 cut survivors that
+    were ruled out by eye. A star whose pixels could not be tested fails:
+    untested is not on target."""
+    return rec.get("verdict") in ("target", "both", "unclear") and not rec.get("error")
+
+
+def check_many(
+    stars: list[dict[str, Any]], dest: str | Path, tries: int = 3
+) -> list[dict[str, Any]]:
+    """`check_signal` for each {tic, ra, dec, sector, P, T0, dur_h}; a star
+    that fails every try is returned with its error, never dropped."""
+    import time
+
+    out = []
+    for s in stars:
+        err = None
+        for i in range(tries):
+            try:
+                rec = check_signal(
+                    int(s["tic"]), s["ra"], s["dec"], int(s["sector"]),
+                    s["P"], s["T0"], s["dur_h"] / 24, dest,
+                )  # fmt: skip
+                out.append(rec)
+                break
+            except Exception as exc:  # noqa: BLE001 - kept on the record below
+                err = f"{type(exc).__name__}: {exc}"[:300]
+                time.sleep(10 * (i + 1))
+        else:
+            out.append({"tic_id": int(s["tic"]), "sector": s["sector"], "error": err})
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)

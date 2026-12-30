@@ -1173,7 +1173,11 @@ def handle_cut_check_chunk(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_cut_funnel(params: dict[str, Any]) -> dict[str, Any]:
-    """Gather the chunks' checks, add the TIC and Gaia, and apply the cut.
+    """Gather the chunks' checks, add the TIC, Gaia and the pixels, and apply
+    the cut.
+
+    The pixel step fetches a TESScut cube per remaining star (tens of seconds
+    each), so the funnel heartbeats while it runs.
 
     ⚠️ Refuses a star checked twice and a planned star with no check."""
     from . import cut
@@ -1196,7 +1200,11 @@ def handle_cut_funnel(params: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             f"{len(missing)} planned stars have no check, e.g. {missing[:10]}"
         )
-    counts, rows = cut.run_funnel(checks, float(plan["min_sde"]))
+    counts, rows = _beating(
+        params,
+        lambda: cut.run_funnel(checks, float(plan["min_sde"])),
+        f"funnel {len(checks)} checks",
+    )
     _write(
         _join(out, "checks.jsonl"),
         "".join(

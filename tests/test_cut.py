@@ -31,7 +31,29 @@ def _check(tic=1, sde=35.0, P=3.0, depth=2000.0, inv=(), inv_same=False, fails=(
 TIC = {"rad": 1.0, "contratio": 0.0}
 
 
-def _run(checks, min_sde=30.0, gaia=None):
+def _pix(verdicts=None):
+    """A pixel test that says each star's verdict (default: on target)."""
+    asked = []
+
+    def fake(rows):
+        asked.extend(r["tic"] for r in rows)
+        out = []
+        for r in rows:
+            v = (verdicts or {}).get(r["tic"], "target")
+            out.append(
+                {
+                    "tic_id": r["tic"],
+                    "sector": r["sector"],
+                    **({"error": v} if v.startswith("OSError") else {"verdict": v}),
+                }
+            )
+        return out  # fmt: skip
+
+    fake.asked = asked
+    return fake
+
+
+def _run(checks, min_sde=30.0, gaia=None, pix=None):
     asked = []
 
     def fake(stars):
@@ -39,7 +61,9 @@ def _run(checks, min_sde=30.0, gaia=None):
         return [{"tic_id": t, **(gaia or {}).get(t, {"verdict": "nothing known", "evidence": []})}
                 for t, _ in stars]  # fmt: skip
 
-    counts, rows = cut.funnel([cut.row(c, TIC) for c in checks], min_sde, gaia=fake)
+    counts, rows = cut.funnel(
+        [cut.row(c, TIC) for c in checks], min_sde, gaia=fake, pixels=pix or _pix()
+    )
     return counts, {r["tic"]: r for r in rows}, asked
 
 
@@ -62,7 +86,7 @@ def test_every_star_is_cut_at_the_first_step_it_fails():
     assert rows[6]["cut_at"].startswith("radius")
     assert rows[7]["cut_at"].startswith("found again")
     # the variation step (after phase 0.5) passes all three that reach it
-    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 3, 2, 1]
+    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 3, 2, 1, 1]
 
 
 def test_gaia_drops_a_known_binary_and_is_asked_only_about_survivors():
@@ -173,7 +197,7 @@ def test_the_variation_step_drops_a_variable_and_an_unmeasured_star():
         cut.row(_check(tic=4, depth=240.0, var={"p2p_ppm": 600.0, "snr": 2.0}), TIC),
         cut.row(_check(tic=5, P=12.5, var={"p2p_ppm": float("nan"), "snr": 0.0}), TIC),
     ]
-    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [])
+    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [], pixels=_pix())
     by = {r["tic"]: r["cut_at"] for r in out}
     assert by[1] is None and by[4] is None  # 4: 2.5x the depth, below the bar
     assert by[2] == by[3] == "no variation at the period larger than the depth"
@@ -190,7 +214,7 @@ def test_a_star_with_no_radius_fails_the_size_step_and_says_why():
         cut.row(_check(tic=3), {"rad": None, "lumclass": "GIANT"}),
         cut.row(_check(tic=4), {"rad": None}),
     ]
-    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [])
+    _, out = cut.funnel(rows, 30.0, gaia=lambda s: [], pixels=_pix())
     by = {r["tic"]: r for r in out}
     assert by[1]["cut_at"] is None
     for t in (2, 3, 4):
@@ -205,3 +229,35 @@ def test_a_period_too_long_for_the_segments_is_untestable_not_variable():
     assert (
         math.isnan(p2p) and snr == 0.0
     )  # NaN: even P/2 = 7 d is over half a 13 d segment
+
+
+def test_the_pixel_step_drops_a_neighbour_and_an_untested_star_only():
+    checks = [_check(t) for t in (1, 2, 3, 4)] + [_check(5, sde=20.0)]
+    pix = _pix({2: "neighbour", 3: "unclear", 4: "OSError: TESScut timed out"})
+    counts, rows, _ = _run(checks, pix=pix)
+    assert rows[1]["cut_at"] is None and rows[1]["pix"] == "target"
+    assert rows[2]["cut_at"].startswith("pixels") and rows[2]["pix"] == "neighbour"
+    assert rows[3]["cut_at"] is None  # a shallow dip below the pixel noise passes
+    assert rows[4]["cut_at"].startswith("pixels") and rows[4]["pix"] == "error"
+    assert "TESScut timed out" in rows[4]["pix_evidence"]
+    assert sorted(pix.asked) == [1, 2, 3, 4]  # never asked about star 5 (SDE 20)
+    assert counts[-1] == {
+        "step": "pixels: the dip is not on a neighbour (TESScut)",
+        "stars": 2,
+    }
+
+
+def test_a_star_the_pixel_test_returned_nothing_for_fails():
+    _, rows, _ = _run([_check(1)], pix=lambda rows: [])
+    assert rows[1]["cut_at"].startswith("pixels") and rows[1]["pix"] == "error"
+
+
+def test_pix_stars_passes_the_signal_the_cube_needs(monkeypatch):
+    got = []
+    monkeypatch.setattr(
+        cut.px, "check_many", lambda stars, dest: got.extend(stars) or []
+    )
+    r = cut.row({**_check(7), "sector": 63}, {**TIC, "ra": 10.0, "dec": -5.0})
+    cut.pix_stars([r], "/tmp/x")
+    assert got == [{"tic": 7, "ra": 10.0, "dec": -5.0, "sector": 63, "P": 3.0,
+                    "T0": 1.0, "dur_h": 3.0}]  # fmt: skip

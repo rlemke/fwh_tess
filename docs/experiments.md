@@ -3218,3 +3218,39 @@ stars that reach its step. Re-run on the same checks:
 | Gaia DR3: not a known binary | 12 | 4 |
 | radius ≤ 2 R_J | 6 | 2 |
 | found again in another sector | **1** (TIC 16422993, "near a binary") | **0** |
+
+## A pixel step in the cut (2026-12-30)
+
+Every star that survived the cut in sectors 60-63 was checked by eye with a
+TESScut difference image, and most turned out to be a neighbour's eclipse.
+`cut.py` now runs that check as its last step (`pixels.check_signal`): one
+TESScut cube of the signal's sector, the cube's aperture flux used to refit
+the epoch, every pixel detrended, every transit stacked into one out-minus-in
+image, and the image fitted with each TIC star within 4 pixels at once
+(`joint_fit`). It is asked only about the stars that reach it.
+
+**Which fits drop a star.** Measured on the 64 TOIs the FFI search found again
+in sectors 60-63 (the `ffi-ho-tois-s6N-pw0` runs, at the signal the search
+found) and the 9 survivors checked by eye:
+
+| | signals | drop "neighbour" only | also drop "unclear" with missing light at SNR ≥ 5 more than 2 px away |
+|---|---|---|---|
+| planet candidates (PC) | 22 | **0** | 6 |
+| confirmed planets (CP) | 3 | 0 | 0 |
+| false positives (FP) | 39 | 7 | 15 |
+| ruled out by eye (neighbour or off target) | 7 | 6 | 7 |
+
+The brightest missing pixel is not evidence on its own: in FFI cubes even fits
+that put the dip on the target show it 100-170" away (scattered light and the
+noise of bright neighbours). So only a fit that puts a physical eclipse on a
+neighbour and none on the target drops a star; an unclear fit passes, and a
+star whose pixels could not be tested fails. Of the 39 false positives most
+are not blends at all (eclipsing binaries on the target, which the earlier
+steps are for), which is why only 7 are caught here.
+
+Re-run on sector 63's checks, the step drops the 4 neighbours found by eye
+(each row names the neighbour, its z and the eclipse it would need) and keeps
+TIC 382030459 (pixels unclear; ruled out instead by its 0.5-h duration at
+a/R* ≈ 1) and TIC 457743074 (unclear, missing light 158" away). The step
+leaves 2 of 6 for a look by eye instead of 6.
+

@@ -30,14 +30,19 @@ tests a planet passes and noise or a binary star does not, in this order:
    so, else "no radius".
 7. **repeat**: the same period (or 1/2, 2, 1/3, 3x it) comes back in another
    sector searched on its own.
+8. **pixels** (`pixels.check_signal`): a TESScut cube of the signal's sector,
+   every transit stacked into one difference image and fitted with each TIC
+   star within 4 pixels at once, does not put the dip on a neighbour. Asked
+   only about the stars that reach it (a cube is tens of seconds to fetch).
+   An unclear fit passes and an untested star fails (`pixels.on_target`). Of
+   sector 60-63's survivors checked by eye, most were a neighbour's eclipse.
 
-Each star is reported with the step it failed. A star that survives is still
-not a planet candidate until its pixels have been checked (`pixels`).
+Each star is reported with the step it failed.
 
 Two stages: `check` downloads each star's light curves and runs the
 light-curve tests (slow: about a minute per star with every other sector);
-`funnel` adds the TIC and Gaia and applies the cut (fast, and re-runnable
-with another --min-sde from the same checks).
+`funnel` adds the TIC, Gaia and the pixels and applies the cut (minutes, and
+re-runnable with another --min-sde from the same checks).
 
     python -m tesstransit.cut check --unclaimed unclaimed.csv \
         --results RUN/results.jsonl --sector 60 --min-sde 30 --out checks.jsonl
@@ -59,6 +64,7 @@ from pathlib import Path
 from typing import Any
 
 from . import gaiabin
+from . import pixels as px
 
 ALIASES = (1.0, 2.0, 0.5, 3.0, 1 / 3)
 REPEAT_TOL = 0.005
@@ -354,6 +360,10 @@ def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
         "Rs": x.get("rad"),
         "cr": x.get("contratio"),
         "ok": bool(check.get("ok")),
+        "T0": s.get("epoch_btjd"),
+        "sector": check.get("sector"),
+        "ra": x.get("ra"),
+        "dec": x.get("dec"),
     }
     if not r["ok"]:
         r["error"] = check.get("error")
@@ -420,21 +430,66 @@ def steps(min_sde: float) -> list[Step]:
             lambda r: r["Rp_RJ"] is not None and r["Rp_RJ"] <= MAX_RP_RJ,
         ),
         ("found again at the same period in another sector", lambda r: r["n_hit"] > 0),
+        (
+            "pixels: the dip is not on a neighbour (TESScut)",
+            lambda r: r.get("pix_ok") is True,
+        ),
     ]
 
 
 GAIA_STEP = 5  # index in steps(): Gaia is asked only about stars that reach it
+PIX_STEP = 8  # ... and the pixels only about the last few
+
+
+def pix_stars(rows: list[dict[str, Any]], dest: str | Path) -> list[dict[str, Any]]:
+    """`pixels.check_many` on scratch for the rows that reach the pixel step."""
+    return px.check_many(
+        [{k: r[k] for k in ("tic", "ra", "dec", "sector", "P", "T0")}
+         | {"dur_h": r["dur"]} for r in rows],
+        dest,
+    )  # fmt: skip
+
+
+def _pixels_on_scratch(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    import shutil
+    import tempfile
+
+    d = tempfile.mkdtemp(prefix="tess-pix-")
+    try:
+        return pix_stars(rows, d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _pix_evidence(rec: dict[str, Any]) -> str:
+    if rec.get("error"):
+        return rec["error"]
+    if "peak_snr" not in rec:
+        return ""
+    nb = rec.get("neighbour")
+    on = f"target z {rec.get('target_z')}"
+    if nb:
+        on += (
+            f"; neighbour TIC {nb['tic']} z {round(nb['z'], 1)} "
+            f"({nb['sep_arcsec']} arcsec, a {nb['depth_pct']}% eclipse)"
+        )
+    return (
+        f"s{rec.get('sector')}: {on}; missing light peaks at SNR "
+        f"{rec['peak_snr']}, {rec['offset_arcsec']} arcsec from the target"
+    )
 
 
 def funnel(
     rows: list[dict[str, Any]],
     min_sde: float,
     gaia: Callable[[list[tuple[int, float]]], list[dict[str, Any]]] | None = None,
+    pixels: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Apply the cut. Returns the count after each step and every row, with
     `cut_at` the step it failed (None for a survivor). Stars whose light
     curve could not be checked are counted apart, never silently dropped."""
     gaia = gaia or gaiabin.run
+    pixels = pixels or _pixels_on_scratch
     live = [r for r in rows if r["ok"]]
     for r in rows:
         if not r["ok"]:
@@ -449,6 +504,13 @@ def funnel(
                 g = got.get(r["tic"], {})
                 r["gaia"] = g.get("verdict")
                 r["gaia_evidence"] = "; ".join(g.get("evidence", []))
+        if i == PIX_STEP and live:
+            got = {g["tic_id"]: g for g in pixels(live)}
+            for r in live:
+                g = got.get(r["tic"], {"error": "no pixel record"})
+                r["pix"] = "error" if g.get("error") else g.get("verdict")
+                r["pix_evidence"] = _pix_evidence(g)
+                r["pix_ok"] = px.on_target(g)
         kept = []
         for r in live:
             if keep(r):
@@ -465,7 +527,7 @@ def funnel(
 COLS = [
     "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "cr",
     "inv", "oe", "shape", "var_p2p", "var_snr", "var_note", "size", "gaia", "gaia_evidence",
-    "n_other", "n_hit", "hit", "cut_at",
+    "n_other", "n_hit", "hit", "pix", "pix_evidence", "cut_at",
 ]  # fmt: skip
 
 

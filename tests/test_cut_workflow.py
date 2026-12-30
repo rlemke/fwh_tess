@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tesstransit import cut, gaiabin
+from tesstransit import cut, gaiabin, pixels
 from tesstransit import handlers as h
 
 from ._drive import run
@@ -56,6 +56,11 @@ def inputs(tmp_path, monkeypatch):
         gaiabin, "run",
         lambda stars: [{"tic_id": t, "verdict": "nothing known", "evidence": []} for t, _ in stars],
     )  # fmt: skip
+    monkeypatch.setattr(
+        pixels, "check_many",
+        lambda stars, dest: [{"tic_id": s["tic"], "sector": s["sector"], "verdict": "target"}
+                             for s in stars],
+    )  # fmt: skip
     (tmp_path / "unclaimed.csv").write_text(UNCLAIMED)
     src = tmp_path / "ffi-s60"
     src.mkdir()
@@ -81,10 +86,15 @@ def test_cut_signals_plans_checks_each_chunk_once_and_funnels(inputs):
     assert rows[2]["cut_at"].startswith("upside down")
     assert rows[3]["cut_at"] == "not checked"
     steps = json.loads(Path(out["json_path"]).read_text())["steps"]
-    assert steps[-1] == {
+    assert steps[-2] == {
         "step": "found again at the same period in another sector",
         "stars": 1,
     }
+    assert steps[-1] == {
+        "step": "pixels: the dip is not on a neighbour (TESScut)",
+        "stars": 1,
+    }
+    assert rows[1]["pix"] == "target"
 
 
 def test_funnel_refuses_a_star_checked_twice_or_missing(inputs, tmp_path):

@@ -311,9 +311,11 @@ namespace tess.cut {
         with Effect(kind = "external") with Cost(tier = "expensive")
         with Timeout(minutes = 240) with Requires(cpus = "$.workers")
 
-    /** Gather the checks, add the TIC and Gaia DR3 (`gaiabin`), and apply the
-      * cut (`cut funnel`): cut.csv (every star and the step it failed),
-      * cut.json (stars left after each step) and checks.jsonl.
+    /** Gather the checks, add the TIC and Gaia DR3 (`gaiabin`), apply the
+      * cut (`cut funnel`), and test the last few stars' pixels (a TESScut
+      * cube each; the dip must not be on a neighbour): cut.csv (every star
+      * and the step it failed), cut.json (stars left after each step) and
+      * checks.jsonl.
       *
       * ⚠️ Refuses a star checked twice and a planned star with no check. */
     event facet Funnel(plan_path: String, checks_paths: Json) => (
