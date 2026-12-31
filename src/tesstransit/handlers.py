@@ -1233,6 +1233,164 @@ def handle_cut_funnel(params: dict[str, Any]) -> dict[str, Any]:
 # registration
 # ---------------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------------
+# from a finished sector run to the cut: catalogues, filter, unclaimed
+# ---------------------------------------------------------------------------
+
+_TCE_ANY = re.compile(r'href="(tess(\d+)-s(\d{4})-s(\d{4})_dvr-tcestats\.csv)"')
+
+
+def tce_tables(index_html: str) -> dict[tuple[int, int], str]:
+    """Every DV TCE table on MAST's listing, by (first, last) sector: the
+    newest processing stamp of each, as a URL. First == last is a
+    single-sector table."""
+    newest: dict[tuple[int, int], tuple[int, str]] = {}
+    for name, stamp, a, b in _TCE_ANY.findall(index_html):
+        key = (int(a), int(b))
+        if key not in newest or int(stamp) > newest[key][0]:
+            newest[key] = (int(stamp), name)
+    return {k: TCE_INDEX + v[1] for k, v in newest.items()}
+
+
+def _tce_name(first: int, last: int) -> str:
+    if first == last:
+        return f"s{first:04d}_tcestats.csv"
+    return f"s{first:04d}-s{last:04d}_tcestats.csv"
+
+
+def handle_tce_tables(params: dict[str, Any]) -> dict[str, Any]:
+    """Mirror every SPOC DV TCE table (single- and multi-sector) into dest_dir.
+
+    The unclaimed step needs all of them: a signal is claimed if ANY table
+    lists the star at that period. A table already there under the same URL
+    is not fetched again (a stamped table never changes), so after the first
+    run this costs one listing plus each newly released sector."""
+    say = _say(params)
+    dest_dir = str(params["dest_dir"])
+    tables = tce_tables(_fetch(TCE_INDEX).decode())
+    if not tables:
+        raise ValueError(f"no TCE tables listed at {TCE_INDEX}")
+
+    def fetch_missing() -> int:
+        n = 0
+        for (a, b), url in sorted(tables.items()):
+            dest = _join(dest_dir, _tce_name(a, b))
+            marker = dest + ".url"
+            if _exists(dest) and _exists(marker) and _read(marker).strip() == url:
+                continue
+            _write(dest, _fetch(url).decode())
+            _write(marker, url + "\n")
+            n += 1
+        return n
+
+    fetched = _beating(params, fetch_missing, "TCE tables")
+    say(f"{len(tables)} TCE tables listed, {fetched} fetched")
+    return {"dir": dest_dir, "tables": len(tables), "fetched": fetched}
+
+
+def _copy_run(run_dir: str, into: Path) -> Path:
+    """The run's files under `into/<run name>`, wherever the run is."""
+    local = into / Path(run_dir.rstrip("/")).name
+    local.mkdir(parents=True, exist_ok=True)
+    for name in RUN_FILES:
+        src = _join(run_dir, name)
+        if _exists(src):
+            (local / name).write_bytes(_store().read_bytes(src))
+    if not (local / "results.jsonl").exists():
+        raise FileNotFoundError(f"no results.jsonl in {run_dir}")
+    return local
+
+
+def handle_cut_filter_sample(params: dict[str, Any]) -> dict[str, Any]:
+    """A finished sample run's no-TCE stars at SDE >= min_sde (`cut.filter_run`).
+
+    The run, its upside-down control and the cut's directory are named the way
+    FFISector names them (`<work_dir>/s<N>-sample-<run_label>`, `...-inv`,
+    `<work_dir>/cut-s<N>`), so the step needs only the sector."""
+    from . import cut
+
+    say = _say(params)
+    sector = int(params["sector"])
+    work = str(params["work_dir"])
+    lab = str(params.get("run_label") or "ffi")
+    thr = float(params.get("min_sde") or 30.0)
+    src = _run_dir(work, sector, "sample", lab)
+    ctl = _run_dir(work, sector, "sample", lab + "-inv")
+    if not _exists(_join(ctl, "results.jsonl")):
+        raise FileNotFoundError(f"no upside-down control run at {ctl}")
+    cut_dir = _join(work, f"cut-s{sector}")
+    dst = _join(cut_dir, f"{lab}-s{sector}-sde{thr:g}")
+    with _scratch() as tmp:
+        local = _copy_run(src, tmp / "in")
+        out = tmp / "out"
+        n = _beating(params, lambda: cut.filter_run(local, out, thr), "filter")
+        _push_dir(out, dst)
+    say(f"sector {sector}: {n} no-TCE stars at SDE >= {thr:g}")
+    return {
+        "run_dir": src, "control_dir": ctl, "filtered_dir": dst,
+        "cut_dir": cut_dir, "stars": n,
+    }  # fmt: skip
+
+
+def handle_cut_unclaimed(params: dict[str, Any]) -> dict[str, Any]:
+    """`unclaimed.py` over the filtered run and its control: every signal no
+    TCE table, TOI, CTOI or confirmed planet claims. Writes unclaimed.csv
+    (what tess.cut.Plan reads) and unclaimed.json into dest_dir."""
+    from . import unclaimed
+
+    say = _say(params)
+    sector = int(params["sector"])
+    dest = str(params["dest_dir"])
+    with _scratch() as tmp:
+        runs = tmp / "runs"
+        obs = _copy_run(str(params["sample_dir"]), runs)
+        inv = _copy_run(str(params["control_dir"]), runs)
+        cats = tmp / "cats"
+        cats.mkdir()
+        for d in (str(params["tce_dir"]), str(params.get("ffi_tce_dir") or "")):
+            if not d:
+                continue
+            for p in _store().list_dir(d):
+                if p.endswith("_tcestats.csv"):
+                    (cats / Path(p).name).write_bytes(_store().read_bytes(p))
+        if not any(cats.iterdir()):
+            raise FileNotFoundError(f"no TCE tables in {params['tce_dir']}")
+        cat = {
+            k: _pull(str(params[k]), tmp)
+            for k in ("toi_path", "ctoi_path", "confirmed_path")
+        }
+        out_csv, out_json = tmp / "unclaimed.csv", tmp / "unclaimed.json"
+        argv = [
+            "--runs", str(runs), "--catalogs", str(cats),
+            "--toi", str(cat["toi_path"]), "--ctoi", str(cat["ctoi_path"]),
+            "--confirmed", str(cat["confirmed_path"]),
+            "--sample", f"{sector}={obs.name}:{inv.name}",
+            "--csv", str(out_csv), "--json", str(out_json),
+        ]  # fmt: skip
+        _beating(
+            params,
+            lambda: _quiet_main(unclaimed.main, argv, "unclaimed"),
+            "unclaimed",
+        )
+        data = json.loads(out_json.read_text())
+        csv_path, json_path = (
+            _join(dest, "unclaimed.csv"),
+            _join(dest, "unclaimed.json"),
+        )
+        _store().write_bytes(csv_path, out_csv.read_bytes())
+        _store().write_bytes(json_path, out_json.read_bytes())
+    say(
+        f"{data['signals']} signals, {data['unclaimed_signals']} unclaimed, "
+        f"{len(data['candidates'])} candidates over {len(data['tce_tables'])} TCE tables"
+    )
+    return {
+        "csv_path": csv_path, "json_path": json_path, "signals": data["signals"],
+        "unclaimed": data["unclaimed_signals"], "candidates": len(data["candidates"]),
+        "tiers": data["tiers"],
+    }  # fmt: skip
+
+
 _DISPATCH: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "tess.source.TCETable": handle_tce_table,
     "tess.source.Targets": handle_targets,
@@ -1251,6 +1409,9 @@ _DISPATCH: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "tess.cut.Plan": handle_cut_plan,
     "tess.cut.CheckChunk": handle_cut_check_chunk,
     "tess.cut.Funnel": handle_cut_funnel,
+    "tess.source.TCETables": handle_tce_tables,
+    "tess.cut.FilterSample": handle_cut_filter_sample,
+    "tess.cut.Unclaimed": handle_cut_unclaimed,
 }
 
 

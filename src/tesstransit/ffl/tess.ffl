@@ -50,6 +50,15 @@ namespace tess.source {
     event facet FFITargets(sector: Int, dest_dir: String, exclude_path: String = "") => (
         path: String, tce_path: String, summary_path: String, stars: Long, tces: Long
     ) with Effect(kind = "external") with Cost(tier = "free") with Timeout(minutes = 30)
+
+    /** Every DV TCE table SPOC has published on MAST, single- and
+      * multi-sector, each at its newest processing stamp, mirrored into
+      * `dest_dir` as sNNNN_tcestats.csv / sAAAA-sBBBB_tcestats.csv. The
+      * unclaimed step needs all of them: a signal is claimed when ANY table
+      * lists the star at that period. A table already there under the same
+      * URL is not fetched again. */
+    event facet TCETables(dest_dir: String) => (dir: String, tables: Long, fetched: Long)
+        with Effect(kind = "external") with Cost(tier = "free") with Timeout(minutes = 60)
 }
 
 namespace tess {
@@ -277,6 +286,41 @@ namespace tess.check {
 }
 
 namespace tess.cut {
+
+    /** A finished sample run's no-TCE stars whose best signal has SDE >=
+      * `min_sde`, as a run of their own (`cut.filter_run`). The sample, its
+      * upside-down control and the cut's directory are found by FFISector's
+      * naming: `<work_dir>/s<N>-sample-<run_label>`, the same with `-inv`,
+      * and `<work_dir>/cut-s<N>`. Refuses a sector with no control run. */
+    event facet FilterSample(
+        sector: Int,
+        work_dir: String,
+        run_label: String = "ffi",
+        min_sde: Double = 30.0
+    ) => (run_dir: String, control_dir: String, filtered_dir: String, cut_dir: String, stars: Long)
+        with Effect(kind = "io") with Cost(tier = "free") with Timeout(minutes = 30)
+
+    /** Every signal of `sample_dir` that no catalogue claims
+      * (`unclaimed.py`): no TCE table in `tce_dir` or `ffi_tce_dir`, no
+      * TOI, CTOI or confirmed planet at that period or a simple multiple.
+      * `control_dir` is the upside-down run of the same sector. Writes
+      * unclaimed.csv (what Plan reads) and unclaimed.json into `dest_dir`.
+      *
+      * ⚠️ Unclaimed is not a discovery: as a group these signals are what
+      * noise and variable stars produce, which is what the cut is for. */
+    event facet Unclaimed(
+        sample_dir: String,
+        control_dir: String,
+        sector: Int,
+        tce_dir: String,
+        ffi_tce_dir: String = "",
+        toi_path: String,
+        ctoi_path: String,
+        confirmed_path: String,
+        dest_dir: String
+    ) => (csv_path: String, json_path: String, signals: Long, unclaimed: Long,
+          candidates: Long, tiers: Json)
+        with Effect(kind = "io") with Cost(tier = "free") with Timeout(minutes = 60)
 
     /** Each star's strongest unclaimed signal (`unclaimed.py --csv`, tiers A
       * and B) at `min_sde`, cut into chunks under `<work_dir>/<label>`.
@@ -815,6 +859,105 @@ namespace tess.workflows {
         yield CutSignals(
             csv_path = f.csv_path, json_path = f.json_path, survivors = f.survivors,
             stars = plan.stars, checked = f.checked, not_checked = f.not_checked
+        )
+    }
+
+    /** From a finished FFISector run to the cut, with nothing done by hand:
+      * fetch the catalogues (TOIs, CTOIs, confirmed planets, every SPOC TCE
+      * table), keep the no-TCE stars at SDE >= `min_sde`, list the signals
+      * no catalogue claims, then run CutSignals on them. Everything is
+      * written under `<work_dir>/cut-s<N>`: unclaimed.csv, and the cut in
+      * `<label>/`. The catalogues go to `<work_dir>/catalogs` (the TOI list
+      * to `<work_dir>/tois.csv`, shared with FFISector) and are fetched again
+      * only when older than `max_age_hours`.
+      *
+      * ⚠️ `min_sde` is used twice, as in the hand-run recipe: to filter the
+      * run, and as the cut's own SDE step. */
+    workflow CutSector(
+        sector: Int,
+        work_dir: String,
+        label: String = "sde30",
+        min_sde: Double = 30.0,
+        run_label: String = "ffi",
+        toi_url: String = "https://archive.stsci.edu/missions/tess/catalogs/toi/tois.csv",
+        ctoi_url: String = "https://exofop.ipac.caltech.edu/tess/download_ctoi.php?sort=ctoi&output=pipe",
+        confirmed_url: String = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=select+pl_name,tic_id,hostname,pl_orbper,ttv_flag,disc_facility,disc_year+from+pscomppars&format=csv",
+        max_age_hours: Double = 24.0,
+        chunk_size: Int = 8,
+        sectors_from: Int = 36,
+        sectors_to: Int = 81,
+        source: String = "ffi",
+        workers: Int = 4,
+        width: Int = 0
+    ) => (unclaimed_path: String, candidates: Long, csv_path: String, json_path: String,
+          survivors: Json, stars: Long, checked: Long, not_checked: Long) andThen {
+        tois = fw.http.Fetch(
+            url = $.toi_url, dest = $.work_dir ++ "/tois.csv", max_age_hours = $.max_age_hours
+        )
+        ctois = fw.http.Fetch(
+            url = $.ctoi_url, dest = $.work_dir ++ "/catalogs/ctois.psv",
+            max_age_hours = $.max_age_hours
+        )
+        planets = fw.http.Fetch(
+            url = $.confirmed_url, dest = $.work_dir ++ "/catalogs/pscomppars.csv",
+            max_age_hours = $.max_age_hours
+        )
+        tces = tess.source.TCETables(dest_dir = $.work_dir ++ "/catalogs/tce")
+        sel = tess.cut.FilterSample(
+            sector = $.sector, work_dir = $.work_dir, run_label = $.run_label,
+            min_sde = $.min_sde
+        )
+        unc = tess.cut.Unclaimed(
+            sample_dir = sel.filtered_dir, control_dir = sel.control_dir, sector = $.sector,
+            tce_dir = tces.dir, ffi_tce_dir = $.work_dir ++ "/ffi",
+            toi_path = tois.path, ctoi_path = ctois.path, confirmed_path = planets.path,
+            dest_dir = sel.cut_dir
+        )
+        cut = CutSignals(
+            unclaimed_path = unc.csv_path, run_dir = sel.run_dir, sector = $.sector,
+            work_dir = sel.cut_dir, label = $.label, min_sde = $.min_sde,
+            chunk_size = $.chunk_size, sectors_from = $.sectors_from,
+            sectors_to = $.sectors_to, source = $.source, workers = $.workers,
+            width = $.width
+        )
+        yield CutSector(
+            unclaimed_path = unc.csv_path, candidates = unc.candidates,
+            csv_path = cut.csv_path, json_path = cut.json_path, survivors = cut.survivors,
+            stars = cut.stars, checked = cut.checked, not_checked = cut.not_checked
+        )
+    }
+
+    /** One FFI sector, search to cut, in one submission: FFISector over every
+      * star (the settings the S60-S64 runs used), then CutSector on its
+      * results. CutSector reads what FFISector wrote to the store, so it is
+      * ordered with `after`. */
+    workflow FFIPipeline(
+        sector: Int,
+        work_dir: String,
+        n_tce: Int = 1000000,
+        n_quiet: Int = 1000000,
+        n_control: Int = 1000,
+        label: String = "sde30",
+        min_sde: Double = 30.0,
+        cut_chunk_size: Int = 8,
+        workers: Int = 4,
+        width: Int = 0
+    ) => (sample: String, search_failed: Long, unclaimed_path: String, candidates: Long,
+          csv_path: String, survivors: Json, stars: Long, checked: Long) andThen {
+        search = FFISector(
+            sector = $.sector, work_dir = $.work_dir, n_tce = $.n_tce,
+            n_quiet = $.n_quiet, n_control = $.n_control, workers = $.workers,
+            width = $.width
+        )
+        cut = CutSector(
+            sector = $.sector, work_dir = $.work_dir, label = $.label, min_sde = $.min_sde,
+            chunk_size = $.cut_chunk_size, workers = $.workers, width = $.width
+        ) after search
+        yield FFIPipeline(
+            sample = search.sample, search_failed = search.failed,
+            unclaimed_path = cut.unclaimed_path, candidates = cut.candidates,
+            csv_path = cut.csv_path, survivors = cut.survivors, stars = cut.stars,
+            checked = cut.checked
         )
     }
 

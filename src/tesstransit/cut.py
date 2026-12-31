@@ -260,6 +260,49 @@ def period_variation(
     return p2p * 1e6, (p2p / sigma if sigma > 0 else 0.0)
 
 
+def filter_run(src: Path, dst: Path, min_sde: float) -> int:
+    """The no-TCE stars of a sample run whose best signal has SDE >= min_sde,
+    written as a run of their own (results.jsonl, matches.csv, summary.json),
+    so the unclaimed step reads only the stars the cut can take.
+
+    A star with a TCE is left out: SPOC already claims something on it, and
+    the FFI sample's TCE stars are there to measure recovery, not to search
+    for new signals. A failed search (`ok` false) is left out. The summary
+    says what was kept (`scope`, `sample.quiet_stars`), so the run reads as
+    what it is. Returns the number of stars kept."""
+    dst.mkdir(parents=True, exist_ok=True)
+    with (src / "matches.csv").open(newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    group = {int(r["tic_id"]): r["group"] for r in rows}
+    keep: set[int] = set()
+    with (
+        (src / "results.jsonl").open() as fin,
+        (dst / "results.jsonl").open("w") as out,
+    ):
+        for line in fin:
+            d = json.loads(line)
+            if not d.get("ok"):
+                continue
+            t = int(d["tic_id"])
+            if group.get(t) != "quiet":
+                continue
+            sigs = d["result"].get("signals") or []
+            if max((s["sde"] for s in sigs), default=0) >= min_sde:
+                keep.add(t)
+                out.write(line)
+    with (dst / "matches.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()) if rows else ["tic_id"])
+        w.writeheader()
+        w.writerows(r for r in rows if int(r["tic_id"]) in keep)
+    s = json.loads((src / "summary.json").read_text())
+    s["scope"] = f"no-TCE stars whose best signal has SDE >= {min_sde}"
+    s.setdefault("sample", {})
+    s["sample"]["quiet_stars"] = len(keep)
+    s["sample"]["tce_stars"] = 0
+    (dst / "summary.json").write_text(json.dumps(s))
+    return len(keep)
+
+
 def strongest(unclaimed_csv: Path, min_sde: float) -> dict[int, dict[str, Any]]:
     """Each star's strongest unclaimed signal of tier A or B at min_sde, and of
     tier C when the upside-down control never searched the star ("not run").

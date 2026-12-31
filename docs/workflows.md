@@ -18,6 +18,7 @@ uploads what it wrote. Paths may be local or `s3://`.
 | `inject` | injection-recovery in the no-TCE stars of a sample run | `tess.check.Inject` | `Completeness` |
 | `vet` | odd/even, secondary eclipse and V-shape tests | `tess.check.Vet` | `VetPlanets` |
 | `cut check`, then `cut funnel` | the stricter cut on a run's unclaimed signals (`unclaimed.py --csv`): upside down, shape, phase 0.5, Gaia DR3 known binaries, radius, repeat in another sector | `tess.cut.Plan` → `tess.cut.CheckChunk` → `tess.cut.Funnel` | `CutSignals` |
+| `cut_filter.py`, `unclaimed.py --csv`, then the cut | from a finished `FFISector` run to the cut with nothing by hand: the catalogues (TOIs, CTOIs, confirmed planets, every SPOC TCE table), the no-TCE stars at SDE ≥ `min_sde`, the signals none of them claims, then `CutSignals` | `tess.source.TCETables`, 3 × `fw.http.Fetch`, `tess.cut.FilterSample` → `tess.cut.Unclaimed` → `CutSignals` | `CutSector`; search and cut in one submission: `FFIPipeline` |
 | `ttv` | each transit timed on the stitched light curve, O − C | `tess.check.Timing` | `TimeTOIs` |
 | `multisector` (and `--invert`, `--sample-of`, `--holdout-of`) | a stitched sample, as observed and upside down | `tess.source.StitchTCETable`, `tess.stitch.Plan` → `tess.stitch.SearchChunk` → 2 × `tess.stitch.Match` | `StitchedSample` |
 | `site` | the results page over finished runs | `tess.BuildSite` | `BuildPage` (finished runs); `BuildResults` (searches first) |
@@ -112,6 +113,25 @@ fw ffl run --primary src/tesstransit/ffl/tess.ffl \
                "label": "south-c", "min_sectors": 18, "n_tce": 150, "n_quiet": 150,
                "seed": 41, "chunk_size": 3, "workers": 3}'
 ```
+
+One FFI sector, from search to cut, is one submission (`FFIPipeline`; about 13 h
+for the search, then about half an hour for the cut), or `CutSector` alone on a
+sector whose `FFISector` run has finished:
+
+```bash
+fw ffl run --primary src/tesstransit/ffl/tess.ffl \
+    --library <facetwork>/facetwork/ffl/http.ffl \
+    --workflow tess.workflows.CutSector \
+    --inputs '{"sector": 64, "work_dir": "s3://…/ffi"}'
+```
+
+On sector 64, `FilterSample` and `Unclaimed` gave files byte-identical to the
+hand-run `cut_filter.py` and `unclaimed.py` (1,031 stars; 2,219 signals, 1,463
+candidates) when given the same catalogue files. On the fleet they fetch fresh
+catalogues, which are wider: MAST lists 25 multi-sector TCE tables where the
+hand-run catalogue had 5, and the confirmed-planet query now includes
+`ttv_flag`, so a signal on a star whose planet's transit times vary is matched
+more loosely. A fresh run can therefore claim a few more signals.
 
 The run appears in the dashboard like any other. What the fleet does with the
 stitched chunks (CPU booking, fast-host placement, the reserve a desktop host
