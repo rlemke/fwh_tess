@@ -17,7 +17,7 @@ uploads what it wrote. Paths may be local or `s3://`.
 | `--set FIELD=VALUE`, `--no-prewhiten` | SearchConfig overrides | `set`, `prewhiten` on `SectorRun` / `SearchChunk` / `MatchSector` | (any of the above) |
 | `inject` | injection-recovery in the no-TCE stars of a sample run | `tess.check.Inject` | `Completeness` |
 | `vet` | odd/even, secondary eclipse and V-shape tests | `tess.check.Vet` | `VetPlanets` |
-| `cut check`, then `cut funnel` | the stricter cut on a run's unclaimed signals (`unclaimed.py --csv`): upside down, shape, phase 0.5, Gaia DR3 known binaries, radius, repeat in another sector | `tess.cut.Plan` → `tess.cut.CheckChunk` → `tess.cut.Funnel` | `CutSignals` |
+| `cut check`, then `cut funnel` | the stricter cut on a run's unclaimed signals (`unclaimed.py --csv`): upside down, shape, phase 0.5, Gaia DR3 known binaries, radius, orbit size, repeat in another sector | `tess.cut.Plan` → `tess.cut.CheckChunk` → `tess.cut.Funnel` | `CutSignals` |
 | `cut_filter.py`, `unclaimed.py --csv`, then the cut | from a finished `FFISector` run to the cut with nothing by hand: the catalogues (TOIs, CTOIs, confirmed planets, every SPOC TCE table), the no-TCE stars at SDE ≥ `min_sde`, the signals none of them claims, then `CutSignals` | `tess.source.TCETables`, 3 × `fw.http.Fetch`, `tess.cut.FilterSample` → `tess.cut.Unclaimed` → `CutSignals` | `CutSector`; search and cut in one submission: `FFIPipeline` |
 | `ttv` | each transit timed on the stitched light curve, O − C | `tess.check.Timing` | `TimeTOIs` |
 | `multisector` (and `--invert`, `--sample-of`, `--holdout-of`) | a stitched sample, as observed and upside down | `tess.source.StitchTCETable`, `tess.stitch.Plan` → `tess.stitch.SearchChunk` → 2 × `tess.stitch.Match` | `StitchedSample` |

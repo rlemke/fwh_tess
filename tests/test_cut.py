@@ -28,7 +28,7 @@ def _check(tic=1, sde=35.0, P=3.0, depth=2000.0, inv=(), inv_same=False, fails=(
     }
 
 
-TIC = {"rad": 1.0, "contratio": 0.0}
+TIC = {"rad": 1.0, "mass": 1.0, "contratio": 0.0}
 
 
 def _pix(verdicts=None):
@@ -86,7 +86,7 @@ def test_every_star_is_cut_at_the_first_step_it_fails():
     assert rows[6]["cut_at"].startswith("radius")
     assert rows[7]["cut_at"].startswith("found again")
     # the variation step (after phase 0.5) passes all three that reach it
-    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 3, 2, 1, 1]
+    assert [c["stars"] for c in counts] == [7, 6, 5, 4, 3, 3, 3, 2, 2, 1, 1]
 
 
 def test_gaia_drops_a_known_binary_and_is_asked_only_about_survivors():
@@ -261,3 +261,24 @@ def test_pix_stars_passes_the_signal_the_cube_needs(monkeypatch):
     cut.pix_stars([r], "/tmp/x")
     assert got == [{"tic": 7, "ra": 10.0, "dec": -5.0, "sector": 63, "P": 3.0,
                     "T0": 1.0, "dur_h": 3.0}]  # fmt: skip
+
+
+def test_orbit_size_drops_a_tight_orbit_and_keeps_the_tightest_known_planet():
+    # TOI-2431 b, the tightest of the 159 known planets under a day: 2.08 radii
+    assert math.isclose(cut.a_over_rs(0.22419578, 0.661, 0.651), 2.08, abs_tol=0.01)
+    hot = {"rad": 1.54489, "mass": 1.6, "contratio": 0.0}  # sector 65's survivor
+    assert cut.a_over_rs(0.30028, hot["mass"], hot["rad"]) < cut.MIN_A_RS
+    rows = [cut.row(_check(1, P=0.30028, depth=630.0, other={"36": {"match": [[0.30028, 30, 20]]}}), hot),
+            cut.row(_check(2, P=0.22419578, other={"36": {"match": [[0.22419578, 30, 20]]}}),
+                    {"rad": 0.651, "mass": 0.661, "contratio": 0.0})]  # fmt: skip
+    _, got = cut.funnel(rows, 30.0, gaia=lambda s: [{"tic_id": t, "verdict": "nothing known"} for t, _ in s], pixels=_pix())  # fmt: skip
+    by = {r["tic"]: r for r in got}
+    assert by[1]["cut_at"].startswith("orbit") and by[2]["cut_at"] is None
+
+
+def test_a_star_with_no_mass_fails_the_orbit_step_and_logg_stands_in():
+    assert cut.star_mass({"rad": 1.0, "logg": 4.438}) == 1.0
+    assert cut.star_mass({"rad": 1.0}) is None
+    r = cut.row(_check(1), {"rad": 1.0, "contratio": 0.0})
+    _, got = cut.funnel([r], 30.0, gaia=lambda s: [{"tic_id": t, "verdict": "nothing known"} for t, _ in s], pixels=_pix())  # fmt: skip
+    assert got[0]["cut_at"].startswith("orbit")

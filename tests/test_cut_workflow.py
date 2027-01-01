@@ -50,7 +50,9 @@ def _fake_check(tic, sig, cfgd, sector, others, workdir, source="ffi"):
 def inputs(tmp_path, monkeypatch):
     monkeypatch.setattr(cut, "check_star", _fake_check)
     monkeypatch.setattr(
-        cut, "tic_rows", lambda tics: {t: {"rad": 1.0, "contratio": 0.0} for t in tics}
+        cut,
+        "tic_rows",
+        lambda tics: {t: {"rad": 1.0, "mass": 1.0, "contratio": 0.0} for t in tics},
     )
     monkeypatch.setattr(
         gaiabin, "run",

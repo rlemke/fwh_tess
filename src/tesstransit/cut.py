@@ -28,6 +28,14 @@ tests a planet passes and noise or a binary star does not, in this order:
    out mostly for giants (on sector 61, an M giant at 843 pc with M_K -5.9 went
    through untested); the row says "giant" when the TIC class or M_K < 1 says
    so, else "no radius".
+6b. **orbit size**: Kepler's law with the TIC mass and radius puts the orbit
+   at least 1.8 star radii out. Of the 159 known transiting planets with a
+   period under a day (Exoplanet Archive, 2027-01-01), the tightest orbit is
+   2.08 radii by the same arithmetic (TOI-2431 b); the survivors of sectors
+   64 and 65, a 0.71 d and a 0.30 d signal on hot stars, were at 1.4, where a
+   planet of their size would be torn apart and pulsation, ellipsoidal
+   variation or a blended binary are what is left. The mass is the TIC's,
+   else from its logg and radius; a star with neither FAILS, as for size.
 7. **repeat**: the same period (or 1/2, 2, 1/3, 3x it) comes back in another
    sector searched on its own.
 8. **pixels** (`pixels.check_signal`): a TESScut cube of the signal's sector,
@@ -69,6 +77,8 @@ from . import pixels as px
 ALIASES = (1.0, 2.0, 0.5, 3.0, 1 / 3)
 REPEAT_TOL = 0.005
 MAX_RP_RJ = 2.0
+# Orbit over star radius, least allowed (see 6b above).
+MIN_A_RS = 1.8
 BRIGHTEN_FRAC = 0.3
 # Variation at the period, peak to peak, over the depth. Measured 2026-12-27
 # on the 17 TOI planets and PCs the sector-60/61 FFI runs found again: 0.04 to
@@ -77,6 +87,9 @@ VAR_FRAC = 5.0
 VAR_MIN_SNR = 5.0
 GIANT_MK = 1.0  # absolute K brighter than this: not a dwarf
 RSUN_RJ = 9.731
+GM_SUN = 1.32712440018e20  # m^3 s^-2
+R_SUN_M = 6.957e8
+LOGG_SUN = 4.438
 
 
 def same_period(p: float, q: float, tol: float = REPEAT_TOL) -> bool:
@@ -360,7 +373,7 @@ def search_config(results: Path) -> dict[str, Any]:
 
 def tic_rows(tics: list[int]) -> dict[int, dict[str, Any]]:
     rows = gaiabin.mast_tic(
-        tics, "ID,ra,dec,Tmag,Teff,logg,rad,contratio,Kmag,d,lumclass"
+        tics, "ID,ra,dec,Tmag,Teff,logg,rad,mass,contratio,Kmag,d,lumclass"
     )
     return {int(x["ID"]): x for x in rows}
 
@@ -372,6 +385,28 @@ def radius_rj(
     if not r_star:
         return None
     return math.sqrt(depth_ppm * 1e-6 * (1 + (contratio or 0))) * r_star * RSUN_RJ
+
+
+def star_mass(tic: dict[str, Any]) -> float | None:
+    """Solar masses: the TIC mass, else from logg and the radius, else None."""
+    m = tic.get("mass")
+    if m is not None and m > 0:
+        return float(m)
+    g, r = tic.get("logg"), tic.get("rad")
+    if g is not None and r:
+        return 10 ** (g - LOGG_SUN) * r * r
+    return None
+
+
+def a_over_rs(
+    period_days: float, m_star: float | None, r_star: float | None
+) -> float | None:
+    """Orbit radius over star radius by Kepler's third law (companion mass neglected)."""
+    if not m_star or not r_star:
+        return None
+    p = period_days * 86400.0
+    a = (GM_SUN * m_star * p * p / (4 * math.pi**2)) ** (1 / 3)
+    return a / (r_star * R_SUN_M)
 
 
 def size_note(tic: dict[str, Any]) -> str:
@@ -419,6 +454,8 @@ def row(check: dict[str, Any], tic: dict[str, Any] | None) -> dict[str, Any]:
     r["shape"] = v["shape_ratio"]
     r["Rp_RJ"] = radius_rj(s["depth_ppm"], r["Rs"], r["cr"])
     r["size"] = size_note(x)
+    r["Ms"] = star_mass(x)
+    r["a_Rs"] = a_over_rs(s["period_days"], r["Ms"], r["Rs"])
     var = check.get("var") or {}
     r["var_p2p"] = var.get("p2p_ppm")
     r["var_snr"] = var.get("snr")
@@ -472,6 +509,10 @@ def steps(min_sde: float) -> list[Step]:
             f"radius <= {MAX_RP_RJ:g} R_J (a star with no radius fails)",
             lambda r: r["Rp_RJ"] is not None and r["Rp_RJ"] <= MAX_RP_RJ,
         ),
+        (
+            f"orbit >= {MIN_A_RS:g} star radii (a star with no mass fails)",
+            lambda r: r.get("a_Rs") is not None and r["a_Rs"] >= MIN_A_RS,
+        ),
         ("found again at the same period in another sector", lambda r: r["n_hit"] > 0),
         (
             "pixels: the dip is not on a neighbour (TESScut)",
@@ -481,7 +522,7 @@ def steps(min_sde: float) -> list[Step]:
 
 
 GAIA_STEP = 5  # index in steps(): Gaia is asked only about stars that reach it
-PIX_STEP = 8  # ... and the pixels only about the last few
+PIX_STEP = 9  # ... and the pixels only about the last few
 
 
 def pix_stars(rows: list[dict[str, Any]], dest: str | Path) -> list[dict[str, Any]]:
@@ -568,7 +609,7 @@ def funnel(
 
 
 COLS = [
-    "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "cr",
+    "tic", "P", "sde", "snr", "depth", "dur", "Rp_RJ", "Tmag", "Teff", "Rs", "Ms", "a_Rs", "cr",
     "inv", "oe", "shape", "var_p2p", "var_snr", "var_note", "size", "gaia", "gaia_evidence",
     "n_other", "n_hit", "hit", "pix", "pix_evidence", "cut_at",
 ]  # fmt: skip
