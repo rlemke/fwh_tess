@@ -134,38 +134,68 @@ def read_tce_claims(paths: Iterable[Path]) -> dict[int, list[Claim]]:
     return out
 
 
+def _refuse_unread(
+    path: Path, rows: int, out: dict[int, list[Claim]], what: str
+) -> None:
+    """A catalogue with rows but no claims was read in the wrong layout: every
+    signal it should claim would then read as new, so stop instead."""
+    if rows and not out:
+        raise ValueError(f"{path}: {rows} rows but no {what} read (wrong layout?)")
+
+
 def read_toi_claims(path: Path) -> dict[int, list[Claim]]:
+    """(tic -> claims) from the TOI catalogue, in MAST's layout (`TIC`,
+    `Full TOI ID`, `Orbital Period (days) Value`) or ExoFOP's (`TIC ID`,
+    `TOI`, `Period (days)`).
+
+    ⚠️ Before 2026-12-31 only MAST's layout was read, and an ExoFOP download
+    gave NO claims without an error: the hand-run cuts of sectors 60-64 ran
+    with no TOI claims at all. A file with rows and no claims now raises."""
     out: dict[int, list[Claim]] = defaultdict(list)
     lines = (ln for ln in io.StringIO(path.read_text()) if not ln.startswith("#"))
+    rows = 0
     for row in csv.DictReader(lines):
-        per = _num(row.get("Orbital Period (days) Value"))
-        if per is not None:
-            out[int(row["TIC"])].append(
-                Claim(
-                    f"TOI {row['Full TOI ID']} ({row.get('TOI Disposition', '').strip() or '?'})",
-                    per,
-                )
-            )
+        rows += 1
+        if "Full TOI ID" in row:
+            tic, toi = row["TIC"], row["Full TOI ID"]
+            per = _num(row.get("Orbital Period (days) Value"))
+            disp = row.get("TOI Disposition", "")
+        else:
+            tic, toi = row.get("TIC ID") or "", row.get("TOI") or ""
+            per = _num(row.get("Period (days)"))
+            disp = row.get("TFOPWG Disposition") or row.get("TESS Disposition") or ""
+        if per is not None and tic.strip().isdigit():
+            out[int(tic)].append(Claim(f"TOI {toi} ({disp.strip() or '?'})", per))
+    _refuse_unread(path, rows, out, "TOI periods")
     return out
 
 
 def read_ctoi_claims(path: Path) -> dict[int, list[Claim]]:
     out: dict[int, list[Claim]] = defaultdict(list)
-    for row in csv.DictReader(io.StringIO(path.read_text()), delimiter="|"):
+    rows = 0
+    text = path.read_text()
+    # ExoFOP serves both; the hand-run sectors 61-64 had the CSV and read 0.
+    delim = "|" if "|" in text.split("\n", 1)[0] else ","
+    for row in csv.DictReader(io.StringIO(text), delimiter=delim):
+        rows += 1
         per = _num(row.get("Period (days)"))
         if per is not None and (row.get("TIC ID") or "").strip().isdigit():
             out[int(row["TIC ID"])].append(Claim(f"CTOI {row['CTOI']}", per))
+    _refuse_unread(path, rows, out, "CTOI periods")
     return out
 
 
 def read_planet_claims(path: Path) -> dict[int, list[Claim]]:
     out: dict[int, list[Claim]] = defaultdict(list)
+    rows = 0
     for row in csv.DictReader(io.StringIO(path.read_text())):
+        rows += 1
         tic = (row.get("tic_id") or "").replace("TIC", "").strip()
         per = _num(row.get("pl_orbper"))
         if tic.isdigit() and per is not None:
             ttv = (row.get("ttv_flag") or "").strip() == "1"
             out[int(tic)].append(Claim(f"planet {row['pl_name']}", per, ttv))
+    _refuse_unread(path, rows, out, "planet periods")
     return out
 
 

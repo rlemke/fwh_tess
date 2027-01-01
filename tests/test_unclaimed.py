@@ -193,3 +193,39 @@ def test_the_csv_carries_the_pileup_tier(tmp_path):
     tiers = [ln.split(",")[0] for ln in out.read_text().splitlines()[1:]]
     data = json.loads((tmp_path / "u.json").read_text())
     assert tiers.count("S") == data["tiers"]["S"] == 8
+
+
+def test_toi_claims_read_both_layouts(tmp_path):
+    mast = tmp_path / "mast.csv"
+    mast.write_text(
+        "# comment\nTIC,Full TOI ID,TOI Disposition,Orbital Period (days) Value\n"
+        "5,100.01,PC,3.0\n"
+    )
+    exofop = tmp_path / "exofop.csv"
+    exofop.write_text(
+        "TIC ID,TOI,TESS Disposition,TFOPWG Disposition,Period (days)\n"
+        "327663613,1950.01,EB,FP,1.41144\n6,101.01,PC,,0\n"
+    )
+    assert u.read_toi_claims(mast)[5][0].source == "TOI 100.01 (PC)"
+    claims = u.read_toi_claims(exofop)
+    assert list(claims) == [327663613]  # no period, no claim
+    assert claims[327663613][0] == u.Claim("TOI 1950.01 (FP)", 1.41144)
+
+
+def test_a_catalogue_in_the_wrong_layout_is_refused(tmp_path):
+    import pytest
+
+    wrong = tmp_path / "wrong.csv"
+    wrong.write_text("Something,Else\n1,2\n")
+    with pytest.raises(ValueError, match="1 rows but no TOI periods"):
+        u.read_toi_claims(wrong)
+    comma = tmp_path / "ctoi.csv"  # ExoFOP's CSV download reads like the pipe one
+    comma.write_text("TIC ID,CTOI,Period (days)\n7,7.01,2.0\n")
+    assert u.read_ctoi_claims(comma)[7] == [u.Claim("CTOI 7.01", 2.0)]
+    bad = tmp_path / "bad.psv"
+    bad.write_text("A|B\n1|2\n")
+    with pytest.raises(ValueError, match="no CTOI periods"):
+        u.read_ctoi_claims(bad)
+    header_only = tmp_path / "h.csv"
+    header_only.write_text("TIC,Full TOI ID,Orbital Period (days) Value\n")
+    assert u.read_toi_claims(header_only) == {}
