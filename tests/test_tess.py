@@ -936,3 +936,11 @@ def test_variability_veto_settings_are_checked():
     ):
         with pytest.raises(ValueError):
             replace(FAST, **bad).validate()
+
+
+def test_event_stats_with_no_data_in_any_window_is_a_value_error():
+    # s66 TIC 22774966: P 24.0 d over a 24.0-d sector, so phase 0.5 is all gap.
+    t = np.linspace(1000.0, 1010.0, 2000)
+    f = np.ones_like(t)
+    with pytest.raises(sr.NoEvents):
+        sr.event_stats(t, f, 24.0, 1020.0, 0.2)

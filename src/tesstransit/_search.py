@@ -739,6 +739,10 @@ class TooFewBins(ValueError):
     """Too little data left to measure a binned scatter."""
 
 
+class NoEvents(ValueError):
+    """No data point falls inside any transit window (it fell in the gaps)."""
+
+
 def binned_scatter(t: np.ndarray, f: np.ndarray, width: float) -> float:
     """Robust std of ``f`` averaged in time bins of ``width`` (half-full bins kept).
 
@@ -780,6 +784,13 @@ def event_stats(
     sigma_dur = binned_scatter(t[~in_tr], f[~in_tr], duration)
     k = np.round((t - epoch) / period).astype(int)
     events = np.unique(k[in_tr])
+    if len(events) == 0:
+        # Seen at phase 0.5 of 24-d signals in a 24-d sector (s65, s66: 37
+        # stars), where the secondary window is all gap. Raised as a ValueError,
+        # which every caller already reads as "no data there".
+        raise NoEvents(
+            f"no data within {duration:.3f} d of any event at P {period:.4f} d"
+        )
     cadence = float(np.median(np.diff(t)))
     n_full = max(1.0, duration / cadence)
     # Depth against the out-of-transit MEAN, as BLS measures it -- not against
